@@ -104,6 +104,10 @@ export default function RolesView({
       return;
     }
     loadAdminData();
+    const poll = setInterval(() => {
+      loadAdminData();
+    }, 15000);
+    return () => clearInterval(poll);
   }, [isAdmin, currentUser?.id, loadAdminData]);
 
   async function handleIssueCredential(e) {
@@ -356,6 +360,139 @@ export default function RolesView({
         </div>
       </div>
 
+      {/* Admin: Front-and-center Officer Approval Panel (always at top for Admin!) */}
+      {isAdmin && (
+        <div
+          id="admin-officer-approvals"
+          className={`rounded-2xl border p-5 space-y-4 ${
+            pendingRequests.length > 0
+              ? 'border-amber-400/60 bg-gradient-to-br from-amber-950/45 via-slate-900 to-slate-950 shadow-lg shadow-amber-500/10'
+              : 'border-amber-500/30 bg-slate-900/75'
+          }`}
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-amber-400" />
+                <h3 className="text-base font-bold text-white">
+                  Admin Approval Center — Officers
+                </h3>
+                {pendingRequests.length > 0 ? (
+                  <span className="rounded-full bg-amber-500 px-2.5 py-0.5 font-mono text-[11px] font-bold text-slate-950">
+                    {pendingRequests.length} waiting
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-300">
+                    All caught up
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Approve or reject Officer requests right here on the Admin web page (auto-refreshes every 15s, plus mirrored via email).
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveApprovalEmail} className="flex items-center gap-2">
+              <input
+                type="email"
+                value={approvalEmail}
+                onChange={(e) => setApprovalEmail(e.target.value)}
+                required
+                className="w-52 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
+                title="Admin approval email address"
+              />
+              <button
+                type="submit"
+                disabled={savingEmail}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition"
+              >
+                {savingEmail ? 'Saving...' : 'Save Mail'}
+              </button>
+            </form>
+          </div>
+
+          {!authMeta?.emailProviderConfigured && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-200">
+              All pending approvals always appear right here on your Admin web page. *(Optional: add <code className="font-mono text-amber-100">RESEND_API_KEY</code> on Netlify if you also want inbox emails sent to <strong>{approvalEmail}</strong>.)*
+            </div>
+          )}
+
+          {officerRequests.length === 0 ? (
+            <p className="py-3 text-center text-xs text-slate-500">
+              No Officer approval requests waiting right now.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {officerRequests.slice(0, 12).map((r) => (
+                <div
+                  key={r.id}
+                  className={`flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                    r.status === 'pending'
+                      ? 'border-amber-400/55 bg-amber-500/10'
+                      : 'border-slate-800 bg-slate-950/60'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-white">{r.displayName}</span>
+                      <span className="font-mono text-[11px] text-slate-400">@{r.username}</span>
+                      {r.credentialHint && (
+                        <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                          {r.credentialHint}
+                        </code>
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          r.status === 'pending'
+                            ? 'bg-amber-500 text-slate-950'
+                            : r.status === 'approved'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-300'
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </div>
+                    {r.reason && <p className="mt-1 text-xs text-slate-200">"{r.reason}"</p>}
+                    <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <Clock className="h-3 w-3" />
+                      {formatRelativeTime(r.createdAt)} · {r.resolvedVia ? `Resolved via ${r.resolvedVia}` : r.emailStatus?.message || 'Pending Admin review'}
+                    </p>
+                  </div>
+
+                  {r.status === 'pending' && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => handleResolveRequest(r, 'approve')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 transition"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Approve Officer
+                      </button>
+                      <button
+                        onClick={() => handleResolveRequest(r, 'deny')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Reject
+                      </button>
+                      <button
+                        onClick={() => copyText(r.approveUrl, 'Approval link copied!')}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-2.5 py-2 text-[11px] text-slate-300 hover:bg-slate-800 transition"
+                        title="Copy email approval link"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Link
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Friend / User: Redeem Admin-Issued Officer Credential */}
       {!isAdmin && !isOfficer && (
         <form
@@ -575,127 +712,6 @@ export default function RolesView({
                       {c.status === 'issued' ? <Ban className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Admin: Email Approval Inbox & Config */}
-      {isAdmin && (
-        <div className="rounded-2xl border border-amber-500/30 bg-slate-900/75 p-5 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Mail className="h-4 w-4 text-amber-400" />
-                <h3 className="text-base font-semibold text-white">
-                  Email Verification Queue{' '}
-                  {pendingRequests.length > 0 && (
-                    <span className="ml-1 rounded-full bg-amber-500 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-950">
-                      {pendingRequests.length} pending
-                    </span>
-                  )}
-                </h3>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Verify submitted Officer credentials via your email link or right here before appointing them.
-              </p>
-            </div>
-
-            <form onSubmit={handleSaveApprovalEmail} className="flex items-center gap-2">
-              <input
-                type="email"
-                value={approvalEmail}
-                onChange={(e) => setApprovalEmail(e.target.value)}
-                required
-                className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={savingEmail}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition"
-              >
-                {savingEmail ? 'Saving...' : 'Save'}
-              </button>
-            </form>
-          </div>
-
-          {!authMeta?.emailProviderConfigured && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-200">
-              <strong>Inbox email setup (1 step):</strong> Add <code className="font-mono text-amber-100">RESEND_API_KEY</code> in{' '}
-              <strong>Netlify → Environment variables</strong> (free at resend.com) to automatically deliver verification emails to{' '}
-              <strong>{approvalEmail}</strong>. Until then, requests queue safely below with copyable Approve/Reject links.
-            </div>
-          )}
-
-          {officerRequests.length === 0 ? (
-            <p className="py-3 text-center text-xs text-slate-500">No Officer verifications waiting right now.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {officerRequests.slice(0, 12).map((r) => (
-                <div
-                  key={r.id}
-                  className={`flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
-                    r.status === 'pending'
-                      ? 'border-amber-500/40 bg-amber-500/5'
-                      : 'border-slate-800 bg-slate-950/60'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-white">{r.displayName}</span>
-                      <span className="font-mono text-[11px] text-slate-400">@{r.username}</span>
-                      {r.credentialHint && (
-                        <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                          {r.credentialHint}
-                        </code>
-                      )}
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          r.status === 'pending'
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : r.status === 'approved'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-rose-500/20 text-rose-300'
-                        }`}
-                      >
-                        {r.status}
-                      </span>
-                    </div>
-                    {r.reason && <p className="mt-1 text-xs text-slate-300">"{r.reason}"</p>}
-                    <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <Clock className="h-3 w-3" />
-                      {formatRelativeTime(r.createdAt)} · {r.emailStatus?.message || 'Queued'}
-                    </p>
-                  </div>
-
-                  {r.status === 'pending' && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      <button
-                        onClick={() => handleResolveRequest(r, 'approve')}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Verify &amp; Appoint
-                      </button>
-                      <button
-                        onClick={() => handleResolveRequest(r, 'deny')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Reject
-                      </button>
-                      <button
-                        onClick={() => copyText(r.approveUrl, 'Verification email link copied!')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800 transition"
-                        title="Copy email verification link"
-                      >
-                        <Copy className="h-3 w-3" />
-                        Link
-                      </button>
-                    </div>
-                  )}
                 </div>
               ))}
             </div>

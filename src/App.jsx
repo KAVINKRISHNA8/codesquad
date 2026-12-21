@@ -490,6 +490,28 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+        {/* Global Admin Pending Officer Approval Banner */}
+        {isAdmin && (state.authMeta?.pendingOfficerCount || 0) > 0 && tab !== 'roles' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/55 bg-amber-500/15 px-4 py-3 text-xs">
+            <div className="flex items-center gap-2.5 text-amber-100">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>
+                <strong>
+                  {state.authMeta.pendingOfficerCount} Officer{' '}
+                  {state.authMeta.pendingOfficerCount === 1 ? 'approval' : 'approvals'}
+                </strong>{' '}
+                waiting for your review on the Admin panel.
+              </span>
+            </div>
+            <button
+              onClick={() => setTab('roles')}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-300 transition"
+            >
+              Review &amp; Approve
+            </button>
+          </div>
+        )}
+
         {/* Demo Data Notice */}
         {state.summary.hasDemoData && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-2.5 text-xs">
