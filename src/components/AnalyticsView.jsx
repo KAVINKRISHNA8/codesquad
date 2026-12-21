@@ -9,35 +9,189 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts';
-import { ExternalLink, Trash2, Activity } from 'lucide-react';
+import { ExternalLink, Trash2, Activity, Layers, Users, CheckCircle2, Flame } from 'lucide-react';
 import Heatmap from './Heatmap.jsx';
 import { formatRelativeTime } from '../lib/notifications.js';
 import { hasRole } from '../lib/roles.js';
 
 export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
   const isOfficer = hasRole(currentUser?.role, 'officer');
-  const { members, squadDaily, squadHeatmap, recentActivity } = state;
+  const { members = [], batches = [], todayTasks = [], squadDaily = [], squadHeatmap = [], recentActivity = [] } = state;
+  const [selectedBatchId, setSelectedBatchId] = useState('all');
   const [chartMode, setChartMode] = useState('platform'); // 'platform' | 'member'
   const [heatmapTarget, setHeatmapTarget] = useState('squad');
   const [range, setRange] = useState(14); // 14 | 30
 
-  const sliceData = squadDaily.slice(-range);
+  const selectedBatch = batches.find((b) => b.id === selectedBatchId) || null;
+  const activeMemberIds = selectedBatch ? new Set(selectedBatch.memberIds || []) : null;
+  const activeMembers = selectedBatch
+    ? members.filter((m) => activeMemberIds.has(m.id))
+    : members;
 
-  const selectedMember = members.find((m) => m.id === heatmapTarget);
-  const activeHeatmap = selectedMember ? selectedMember.computed.heatmap : squadHeatmap;
+  const activeDaily = selectedBatch
+    ? squadDaily.map((day, idx) => {
+        const point = { dateKey: day.dateKey, label: day.label, lc: 0, gfg: 0, manual: 0, total: 0 };
+        for (const m of activeMembers) {
+          const d = m.computed?.last30?.[idx];
+          if (!d) continue;
+          point.lc += d.lc || 0;
+          point.gfg += d.gfg || 0;
+          point.manual += d.manual || 0;
+          point.total += d.total || 0;
+          point[m.id] = d.total || 0;
+        }
+        return point;
+      })
+    : squadDaily;
+
+  const sliceData = activeDaily.slice(-range);
+
+  const batchHeatmap = selectedBatch
+    ? squadHeatmap.map((cell, idx) => ({
+        dateKey: cell.dateKey,
+        count: activeMembers.reduce((sum, m) => sum + (m.computed?.heatmap?.[idx]?.count || 0), 0),
+      }))
+    : squadHeatmap;
+
+  const selectedMember = activeMembers.find((m) => m.id === heatmapTarget);
+  const activeHeatmap = selectedMember ? selectedMember.computed.heatmap : batchHeatmap;
   const activeHeatmapLabel = selectedMember
     ? `${selectedMember.name}'s Consistency Heatmap`
+    : selectedBatch
+    ? `${selectedBatch.name} Consistency Heatmap`
     : 'Combined Squad Consistency Heatmap';
 
-  const difficultyData = members.map((m) => ({
+  const difficultyData = activeMembers.map((m) => ({
     name: m.name.split(' ')[0],
     Easy: (m.leetcode?.easy || 0) + (m.gfg?.easy || 0) + (m.gfg?.basic || 0) + (m.gfg?.school || 0),
     Medium: (m.leetcode?.medium || 0) + (m.gfg?.medium || 0),
     Hard: (m.leetcode?.hard || 0) + (m.gfg?.hard || 0),
   }));
 
+  const filteredActivity = selectedBatch
+    ? recentActivity.filter((item) => activeMemberIds.has(item.memberId))
+    : recentActivity;
+
   return (
     <div className="space-y-6">
+      {/* Batch-wise Progress Section */}
+      {batches.length > 0 && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-sky-400" />
+              <div>
+                <h2 className="text-base font-semibold text-white">Batch-wise Progress</h2>
+                <p className="text-xs text-slate-400">
+                  Compare daily goal & task completion across Batches, or select a Batch to filter all charts
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => {
+                  setSelectedBatchId('all');
+                  setHeatmapTarget('squad');
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  selectedBatchId === 'all'
+                    ? 'bg-sky-500 text-slate-950 font-semibold'
+                    : 'border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                All Batches ({members.length})
+              </button>
+              {batches.map((b) => (
+                <button
+                  key={b.id}
+                  onClick={() => {
+                    setSelectedBatchId(b.id);
+                    setHeatmapTarget('squad');
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    selectedBatchId === b.id
+                      ? 'bg-sky-500 text-slate-950 font-semibold'
+                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {b.name} ({b.stats?.memberCount || 0})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {batches.map((b) => {
+              const count = b.stats?.memberCount || 0;
+              const safe = b.stats?.safeCount || 0;
+              const goalPct = count > 0 ? Math.round((safe / count) * 100) : 0;
+              const batchTask = todayTasks.find((t) => t.batchId === b.id);
+              const isSelected = selectedBatchId === b.id;
+
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedBatchId(isSelected ? 'all' : b.id);
+                    setHeatmapTarget('squad');
+                  }}
+                  className={`text-left rounded-xl border p-4 transition ${
+                    isSelected
+                      ? 'border-sky-500 bg-sky-500/10'
+                      : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-semibold text-white">{b.name}</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                      <Users className="h-3 w-3 text-sky-400" />
+                      {count}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="inline-flex items-center gap-1 text-slate-400">
+                        <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                        Today's Goal Met
+                      </span>
+                      <span className="font-mono font-semibold text-emerald-300">
+                        {safe}/{count} ({goalPct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          goalPct === 100 && count > 0 ? 'bg-emerald-400' : 'bg-sky-400'
+                        }`}
+                        style={{ width: `${goalPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px] text-slate-400">
+                    <span className="inline-flex items-center gap-1">
+                      <Flame className="h-3 w-3 text-amber-400" />
+                      Today: <strong className="font-mono text-white">{b.stats?.todayTotalSolves || 0}</strong>
+                    </span>
+                    <span>
+                      Total: <strong className="font-mono text-slate-200">{b.stats?.combinedAllTime || 0}</strong>
+                    </span>
+                    {batchTask && (
+                      <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
+                        Task: {batchTask.allCompletedCount}/{count}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Daily Solves Chart */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -104,7 +258,7 @@ export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
                   <Bar dataKey="manual" name="Manual Logs" stackId="a" fill="#6366f1" radius={[4, 4, 0, 0]} />
                 </>
               ) : (
-                members.map((m) => (
+                activeMembers.map((m) => (
                   <Bar key={m.id} dataKey={m.id} name={m.name} stackId="m" fill={m.color || '#10b981'} />
                 ))
               )}
@@ -125,9 +279,9 @@ export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
                   : 'border border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
               }`}
             >
-              Whole Squad
+              {selectedBatch ? selectedBatch.name : 'Whole Squad'}
             </button>
-            {members.map((m) => (
+            {activeMembers.map((m) => (
               <button
                 key={m.id}
                 onClick={() => setHeatmapTarget(m.id)}
@@ -182,13 +336,13 @@ export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
           <h3 className="text-base font-semibold text-white">Recent Submissions & Logs</h3>
         </div>
 
-        {recentActivity.length === 0 ? (
+        {filteredActivity.length === 0 ? (
           <p className="py-6 text-center text-xs text-slate-500">
             No recent submissions recorded yet. Sync profiles or click + Log on a friend card.
           </p>
         ) : (
           <div className="divide-y divide-slate-800/80">
-            {recentActivity.map((item) => (
+            {filteredActivity.map((item) => (
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
