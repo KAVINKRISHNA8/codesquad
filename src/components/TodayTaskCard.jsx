@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   CheckSquare,
-  Square,
   ExternalLink,
   Pencil,
   Trash2,
@@ -195,7 +194,6 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
   const { todayTask, members = [] } = state;
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const [modalOpen, setModalOpen] = useState(false);
-  const [togglingId, setTogglingId] = useState(null);
 
   const myMember = currentUser?.memberId
     ? members.find((m) => m.id === currentUser.memberId)
@@ -215,27 +213,6 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
       showToast("Cleared today's task", 'info');
     } catch (err) {
       showToast(err.message, 'error');
-    }
-  }
-
-  async function handleToggle(problemId) {
-    if (!currentUser) {
-      showToast('Sign in to mark your task complete!', 'warning');
-      return;
-    }
-    if (!myMember) {
-      showToast('Link your account to a squad member card (Roles tab) to check off tasks.', 'warning');
-      return;
-    }
-    setTogglingId(problemId);
-    try {
-      const res = await api.toggleDailyTask(todayTask.id, { problemId, memberId: myMember.id });
-      onStateChanged(res.state);
-      showToast(res.completed ? 'Marked complete! Progress updated.' : 'Marked incomplete.', res.completed ? 'success' : 'info');
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setTogglingId(null);
     }
   }
 
@@ -325,7 +302,6 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
             {todayTask.problems.map((p, idx) => {
               const isDoneByMe = Boolean(myMember && myMember.computed.completedTaskIds.includes(p.id));
               const isAuto = Boolean(myMember && myMember.computed.autoMatchedTaskIds.includes(p.id));
-              const isToggling = togglingId === p.id;
 
               return (
                 <div
@@ -336,59 +312,42 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
                       : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <button
-                      onClick={() => handleToggle(p.id)}
-                      disabled={isToggling}
-                      className="mt-0.5 shrink-0 text-slate-400 hover:text-emerald-400 disabled:opacity-50 transition"
-                      title={isDoneByMe ? 'Completed — click to toggle' : 'Mark as completed'}
-                    >
-                      {isToggling ? (
-                        <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
-                      ) : isDoneByMe ? (
-                        <CheckSquare className="h-5 w-5 text-emerald-400" />
-                      ) : (
-                        <Square className="h-5 w-5" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[10px] font-bold text-slate-500">#{idx + 1}</span>
+                      <a
+                        href={p.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`inline-flex items-center gap-1 truncate text-sm font-semibold hover:underline ${
+                          isDoneByMe ? 'text-emerald-200' : 'text-white'
+                        }`}
+                      >
+                        {p.title}
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    </div>
+
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-semibold uppercase ${
+                          p.platform === 'leetcode'
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : p.platform === 'gfg'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : 'bg-indigo-500/15 text-indigo-300'
+                        }`}
+                      >
+                        {p.platform === 'gfg' ? 'GFG' : p.platform}
+                      </span>
+                      <span className={`rounded border px-1.5 py-0.5 font-semibold ${DIFF_BADGE[p.difficulty] || DIFF_BADGE.Medium}`}>
+                        {p.difficulty}
+                      </span>
+                      {isAuto && (
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-300">
+                          Fetched from LeetCode ✓
+                        </span>
                       )}
-                    </button>
-
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[10px] font-bold text-slate-500">#{idx + 1}</span>
-                        <a
-                          href={p.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className={`inline-flex items-center gap-1 truncate text-sm font-semibold hover:underline ${
-                            isDoneByMe ? 'text-emerald-200' : 'text-white'
-                          }`}
-                        >
-                          {p.title}
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </a>
-                      </div>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-semibold uppercase ${
-                            p.platform === 'leetcode'
-                              ? 'bg-amber-500/15 text-amber-300'
-                              : p.platform === 'gfg'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-indigo-500/15 text-indigo-300'
-                          }`}
-                        >
-                          {p.platform === 'gfg' ? 'GFG' : p.platform}
-                        </span>
-                        <span className={`rounded border px-1.5 py-0.5 font-semibold ${DIFF_BADGE[p.difficulty] || DIFF_BADGE.Medium}`}>
-                          {p.difficulty}
-                        </span>
-                        {isAuto && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-300">
-                            Fetched from LeetCode ✓
-                          </span>
-                        )}
-                      </div>
                     </div>
                   </div>
 
