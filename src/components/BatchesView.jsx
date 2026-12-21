@@ -223,7 +223,7 @@ function EntityModal({ open, type, initial, batches, members, onClose, onSave })
   );
 }
 
-export default function BatchesView({ state, currentUser, onStateChanged, onOpenAuth, showToast }) {
+export default function BatchesView({ state, currentUser, onStateChanged, onSelectMember, onOpenAuth, showToast }) {
   const { batches = [], groups = [], members = [] } = state;
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const isUser = hasRole(currentUser?.role, 'user');
@@ -680,14 +680,16 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
                               ? `${m.computed.tasksCompletedCount}/${m.computed.tasksTotalCount}`
                               : `${m.computed?.todayTotal || 0}/${m.computed?.goal || 1}`;
                           return (
-                            <span
+                            <button
+                              type="button"
                               key={mid}
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] ${
+                              onClick={() => onSelectMember && onSelectMember(m)}
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] transition hover:scale-[1.03] ${
                                 isSafe
-                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                                  : 'border-slate-700/80 bg-slate-950 text-slate-200'
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400'
+                                  : 'border-slate-700/80 bg-slate-950 text-slate-200 hover:border-slate-500'
                               }`}
-                              title={m.leetcodeUsername ? `LC: ${m.leetcodeUsername}` : 'No LeetCode linked'}
+                              title="Click to view full member details"
                             >
                               <span
                                 className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-bold text-slate-950"
@@ -706,7 +708,7 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
                               >
                                 {progressLabel}
                               </span>
-                            </span>
+                            </button>
                           );
                         })}
                       </div>
@@ -826,9 +828,12 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
                         const m = memberMap.get(mid);
                         if (!m) return null;
                         return (
-                          <span
+                          <button
+                            type="button"
                             key={mid}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-200"
+                            onClick={() => onSelectMember && onSelectMember(m)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-200 hover:border-emerald-500/50 hover:text-white transition"
+                            title="Click to view full member details"
                           >
                             <span
                               className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-bold text-slate-950"
@@ -837,7 +842,7 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
                               {initials(m.name)}
                             </span>
                             {m.name}
-                          </span>
+                          </button>
                         );
                       })}
                     </div>

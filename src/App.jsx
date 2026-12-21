@@ -33,6 +33,7 @@ import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import InviteJoinModal from './components/InviteJoinModal.jsx';
 import LinkLeetCodeModal from './components/LinkLeetCodeModal.jsx';
+import MemberDetailsModal from './components/MemberDetailsModal.jsx';
 
 export default function App() {
   const [state, setState] = useState(null);
@@ -54,6 +55,7 @@ export default function App() {
   const [activeInvite, setActiveInvite] = useState(null);
   const [inviteError, setInviteError] = useState('');
   const [linkLeetModalOpen, setLinkLeetModalOpen] = useState(false);
+  const [selectedMemberId, setSelectedMemberId] = useState(null);
 
   const lastSeenAlertIdRef = useRef(null);
   const toastTimerRef = useRef(null);
@@ -673,6 +675,7 @@ export default function App() {
               setMemberModalOpen(true);
             }}
             onDeleteMember={handleDeleteMember}
+            onSelectMember={(m) => setSelectedMemberId(m.id)}
             onOpenAdd={() => {
               setEditingMember(null);
               setMemberModalOpen(true);
@@ -688,6 +691,7 @@ export default function App() {
             state={state}
             currentUser={currentUser}
             onStateChanged={(nextState) => applyNewState(nextState)}
+            onSelectMember={(m) => setSelectedMemberId(m.id)}
             onOpenAuth={() => {
               setAuthModalMode('login');
               setAuthModalOpen(true);
@@ -776,6 +780,14 @@ export default function App() {
         member={myLinkedMember}
         onClose={() => setLinkLeetModalOpen(false)}
         onLink={handleLinkMyLeetCode}
+      />
+
+      <MemberDetailsModal
+        member={state.members.find((m) => m.id === selectedMemberId) || null}
+        state={state}
+        isSyncing={syncingIds.has(selectedMemberId)}
+        onSyncMember={handleSyncMember}
+        onClose={() => setSelectedMemberId(null)}
       />
 
       {/* Toast Notification */}

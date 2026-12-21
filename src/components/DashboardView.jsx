@@ -77,6 +77,7 @@ export default function DashboardView({
   onOpenLog,
   onEditMember,
   onDeleteMember,
+  onSelectMember,
   onOpenAdd,
   onTestBrowserAlert,
   onStateChanged,
@@ -313,7 +314,14 @@ export default function DashboardView({
 
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="truncate text-sm font-bold text-white sm:text-base">{m.name}</h3>
+                          <button
+                            type="button"
+                            onClick={() => onSelectMember && onSelectMember(m)}
+                            className="truncate text-left text-sm font-bold text-white hover:text-emerald-300 hover:underline sm:text-base transition"
+                            title="View full member details"
+                          >
+                            {m.name}
+                          </button>
                           <span
                             className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${roleMeta.badgeClasses}`}
                           >
