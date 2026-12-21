@@ -337,6 +337,9 @@ export function loadDb() {
 
 export function saveDb(data = cache) {
   cache = data;
+  if (process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return cache;
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmpPath = `${DB_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
