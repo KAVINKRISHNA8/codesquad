@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck,
   Shield,
@@ -12,16 +12,25 @@ import {
   LogOut,
   Loader2,
   Users,
+  Mail,
+  Send,
+  Copy,
+  CheckCircle2,
+  XCircle,
+  Clock,
 } from 'lucide-react';
 import { ROLE_META, hasRole } from '../lib/roles.js';
 import { api } from '../lib/api.js';
+import { formatRelativeTime } from '../lib/notifications.js';
 
 export default function RolesView({ state, currentUser, onOpenAuth, onLogout, onAccountsChanged, showToast }) {
-  const { members, authMeta, permissionMatrix = [] } = state;
+  const { members, authMeta, permissionMatrix = [], settings } = state;
   const isAdmin = hasRole(currentUser?.role, 'admin');
+  const isRegularUser = currentUser?.role === 'user';
 
   const [accounts, setAccounts] = useState([]);
-  const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [officerRequests, setOfficerRequests] = useState([]);
+  const [loadingAdminData, setLoadingAdminData] = useState(false);
 
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -30,26 +39,38 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
   const [memberId, setMemberId] = useState('');
   const [creating, setCreating] = useState(false);
 
+  const [approvalEmail, setApprovalEmail] = useState(authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com');
+  const [savingEmail, setSavingEmail] = useState(false);
+
+  const [requestReason, setRequestReason] = useState('');
+  const [requestingOfficer, setRequestingOfficer] = useState(false);
+
+  useEffect(() => {
+    setApprovalEmail(authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com');
+  }, [authMeta?.approvalEmail, settings?.adminApprovalEmail]);
+
+  const loadAdminData = useCallback(async () => {
+    if (!isAdmin) return;
+    setLoadingAdminData(true);
+    try {
+      const [accRes, reqRes] = await Promise.all([api.listAccounts(), api.listOfficerRequests()]);
+      setAccounts(accRes.accounts || []);
+      setOfficerRequests(reqRes.requests || []);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoadingAdminData(false);
+    }
+  }, [isAdmin, showToast]);
+
   useEffect(() => {
     if (!isAdmin) {
       setAccounts([]);
+      setOfficerRequests([]);
       return;
     }
-    let active = true;
-    setLoadingAccounts(true);
-    api
-      .listAccounts()
-      .then((res) => {
-        if (active) setAccounts(res.accounts || []);
-      })
-      .catch((err) => showToast(err.message, 'error'))
-      .finally(() => {
-        if (active) setLoadingAccounts(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin, currentUser?.id, showToast]);
+    loadAdminData();
+  }, [isAdmin, currentUser?.id, loadAdminData]);
 
   async function handleCreateAccount(e) {
     e.preventDefault();
@@ -64,12 +85,22 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
       });
       setAccounts(res.accounts || []);
       onAccountsChanged(res.state);
+      await loadAdminData();
       setUsername('');
       setDisplayName('');
       setPassword('');
       setRole('user');
       setMemberId('');
-      showToast(`Created ${res.account.role.toUpperCase()} account "${res.account.username}"`, 'success');
+      if (res.pendingRequest) {
+        showToast(
+          res.pendingRequest.emailStatus?.sent
+            ? `Account created as User — approval email sent to ${approvalEmail}!`
+            : `Account created as User — Officer approval pending in queue below.`,
+          'warning'
+        );
+      } else {
+        showToast(`Created ${res.account.role.toUpperCase()} account "${res.account.username}"`, 'success');
+      }
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -82,10 +113,78 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
       const res = await api.updateAccount(id, patch);
       setAccounts(res.accounts || []);
       onAccountsChanged(res.state);
-      showToast('Updated account role/settings', 'success');
+      if (res.pendingRequest) {
+        await loadAdminData();
+        showToast(
+          res.pendingRequest.emailStatus?.sent
+            ? `Officer approval email sent to ${approvalEmail}!`
+            : `Officer approval queued — approve by email link or below.`,
+          'warning'
+        );
+      } else {
+        showToast('Updated account role/settings', 'success');
+      }
     } catch (err) {
       showToast(err.message, 'error');
     }
+  }
+
+  async function handleResolveRequest(reqItem, decision) {
+    try {
+      const res = await api.resolveOfficerRequest(reqItem.id, decision);
+      setAccounts(res.accounts || []);
+      setOfficerRequests(res.requests || []);
+      onAccountsChanged(res.state);
+      showToast(
+        decision === 'approve'
+          ? `Approved ${reqItem.displayName} as Officer!`
+          : `Denied Officer request for ${reqItem.displayName}`,
+        decision === 'approve' ? 'success' : 'info'
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleRequestOfficer(e) {
+    e.preventDefault();
+    setRequestingOfficer(true);
+    try {
+      const res = await api.requestOfficer({ reason: requestReason.trim() });
+      onAccountsChanged(res.state);
+      setRequestReason('');
+      showToast(
+        res.emailStatus?.sent
+          ? `Request sent to Admin (${authMeta?.approvalEmail})!`
+          : 'Officer request submitted — awaiting Admin approval!',
+        res.emailStatus?.sent ? 'success' : 'info'
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setRequestingOfficer(false);
+    }
+  }
+
+  async function handleSaveApprovalEmail(e) {
+    e.preventDefault();
+    setSavingEmail(true);
+    try {
+      const res = await api.updateSettings({ adminApprovalEmail: approvalEmail.trim() });
+      onAccountsChanged(res.state);
+      showToast(`Approval email updated to ${approvalEmail.trim()}`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSavingEmail(false);
+    }
+  }
+
+  function copyLink(url) {
+    navigator.clipboard?.writeText(url).then(
+      () => showToast('Approval link copied!', 'success'),
+      () => showToast('Could not copy link', 'error')
+    );
   }
 
   async function handleResetPassword(acc) {
@@ -106,6 +205,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
     }
   }
 
+  const pendingRequests = officerRequests.filter((r) => r.status === 'pending');
   const activeMeta = currentUser ? ROLE_META[currentUser.role] : null;
   const ActiveIcon = activeMeta?.icon || KeyRound;
 
@@ -136,8 +236,6 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
               <p className="mt-0.5 text-xs text-slate-400">
                 {currentUser
                   ? activeMeta.description
-                  : authMeta?.needsAdminSetup
-                  ? 'No Admin exists yet — claim the first Admin account to unlock role management, member editing, and alert settings.'
                   : 'Sign in with your Admin, Officer, or User account to unlock your role actions.'}
               </p>
             </div>
@@ -155,17 +253,164 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
             ) : (
               <button
                 onClick={onOpenAuth}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-slate-950 transition ${
-                  authMeta?.needsAdminSetup ? 'bg-purple-400 hover:bg-purple-300' : 'bg-emerald-500 hover:bg-emerald-400'
-                }`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
               >
-                {authMeta?.needsAdminSetup ? <ShieldCheck className="h-3.5 w-3.5" /> : <LogIn className="h-3.5 w-3.5" />}
-                {authMeta?.needsAdminSetup ? 'Set Up Admin' : 'Sign In'}
+                <LogIn className="h-3.5 w-3.5" />
+                Sign In
               </button>
             )}
           </div>
         </div>
       </div>
+
+      {/* User: Request Officer Access */}
+      {isRegularUser && (
+        <form
+          onSubmit={handleRequestOfficer}
+          className="rounded-2xl border border-sky-500/35 bg-sky-500/5 p-5 space-y-3"
+        >
+          <div className="flex items-center gap-2">
+            <Mail className="h-4 w-4 text-sky-400" />
+            <h3 className="text-sm font-semibold text-white">Request Officer Role</h3>
+          </div>
+          <p className="text-xs text-slate-300">
+            Officer promotions require email approval from the sole Admin (<strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>).
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={requestReason}
+              onChange={(e) => setRequestReason(e.target.value)}
+              placeholder="Optional note (e.g. I'll help send daily reminders)"
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={requestingOfficer}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-60 transition"
+            >
+              {requestingOfficer ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              Request Approval
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Admin: Email Approval Inbox & Config */}
+      {isAdmin && (
+        <div className="rounded-2xl border border-amber-500/30 bg-slate-900/75 p-5 space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <Mail className="h-4 w-4 text-amber-400" />
+                <h3 className="text-base font-semibold text-white">
+                  Officer Email Approvals{' '}
+                  {pendingRequests.length > 0 && (
+                    <span className="ml-1 rounded-full bg-amber-500 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-950">
+                      {pendingRequests.length} pending
+                    </span>
+                  )}
+                </h3>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Every Officer promotion requires your one-click email approval (or approval right here).
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveApprovalEmail} className="flex items-center gap-2">
+              <input
+                type="email"
+                value={approvalEmail}
+                onChange={(e) => setApprovalEmail(e.target.value)}
+                required
+                className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingEmail}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition"
+              >
+                {savingEmail ? 'Saving...' : 'Save'}
+              </button>
+            </form>
+          </div>
+
+          {!authMeta?.emailProviderConfigured && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-200">
+              <strong>Inbox email setup (1 step):</strong> Add <code className="font-mono text-amber-100">RESEND_API_KEY</code> in{' '}
+              <strong>Netlify → Environment variables</strong> (free 3,000 emails/mo at resend.com) to automatically email Approve/Deny buttons to{' '}
+              <strong>{approvalEmail}</strong>. Until then, requests queue safely below with copyable one-click Approve/Deny links.
+            </div>
+          )}
+
+          {officerRequests.length === 0 ? (
+            <p className="py-3 text-center text-xs text-slate-500">No Officer approval requests yet.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {officerRequests.slice(0, 12).map((r) => (
+                <div
+                  key={r.id}
+                  className={`flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                    r.status === 'pending'
+                      ? 'border-amber-500/40 bg-amber-500/5'
+                      : 'border-slate-800 bg-slate-950/60'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-white">{r.displayName}</span>
+                      <span className="font-mono text-[11px] text-slate-400">@{r.username}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          r.status === 'pending'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : r.status === 'approved'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-300'
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </div>
+                    {r.reason && <p className="mt-1 text-xs text-slate-300">"{r.reason}"</p>}
+                    <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <Clock className="h-3 w-3" />
+                      {formatRelativeTime(r.createdAt)} · {r.emailStatus?.message || 'Queued'}
+                    </p>
+                  </div>
+
+                  {r.status === 'pending' && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <button
+                        onClick={() => handleResolveRequest(r, 'approve')}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Approve
+                      </button>
+                      <button
+                        onClick={() => handleResolveRequest(r, 'deny')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Deny
+                      </button>
+                      <button
+                        onClick={() => copyLink(r.approveUrl)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800 transition"
+                        title="Copy email approval link"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Link
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Role Cards Overview */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -195,7 +440,6 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
       {/* Admin-only Account Management */}
       {isAdmin ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-          {/* Create Account Form */}
           <form
             onSubmit={handleCreateAccount}
             className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-5 lg:col-span-2"
@@ -249,7 +493,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
                 >
                   <option value="user">User</option>
-                  <option value="officer">Officer</option>
+                  <option value="officer">Officer (email approval)</option>
                 </select>
               </div>
             </div>
@@ -281,7 +525,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 transition"
             >
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-              Create Account
+              {role === 'officer' ? 'Create & Send Approval Mail' : 'Create Account'}
             </button>
           </form>
 
@@ -292,7 +536,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                 <Users className="h-4 w-4 text-purple-400" />
                 <h3 className="text-base font-semibold text-white">Accounts ({accounts.length})</h3>
               </div>
-              {loadingAccounts && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+              {loadingAdminData && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
             </div>
 
             <div className="space-y-2.5">
@@ -334,7 +578,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                           className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-white focus:border-purple-500 focus:outline-none"
                         >
                           <option value="user">User</option>
-                          <option value="officer">Officer</option>
+                          <option value="officer">Officer (email approval)</option>
                         </select>
                       )}
 
@@ -378,9 +622,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
         </div>
       ) : (
         <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
-          {authMeta?.needsAdminSetup
-            ? 'Set up the first Admin account above to create Officer & User accounts for your squad.'
-            : 'Account & role assignment is restricted to Admins.'}
+          Account & role approval management is restricted to the sole Admin (<strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>).
         </div>
       )}
 

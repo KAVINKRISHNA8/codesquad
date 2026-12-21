@@ -12,7 +12,13 @@ import {
   extractBearerToken,
   sanitizeAccount,
   getAuthMeta,
+  getApprovalEmail,
   createAccountRecord,
+  createOfficerRequest,
+  sanitizeOfficerRequestForAdmin,
+  resolveOfficerRequestRecord,
+  sendOfficerApprovalEmail,
+  renderApprovalHtmlPage,
   hasRole,
   normalizeRole,
   canEditMemberLog,
@@ -35,6 +41,7 @@ function buildInitialState() {
       soundAlertsEnabled: true,
       webhookUrl: '',
       webhookEnabled: false,
+      adminApprovalEmail: 'kavinkrishna2007@gmail.com',
       lastAutoSyncAt: null,
     },
     members,
@@ -44,6 +51,7 @@ function buildInitialState() {
     auth: {
       secret: crypto.randomBytes(32).toString('hex'),
       accounts: [],
+      officerRequests: [],
     },
   };
 }
@@ -73,6 +81,7 @@ async function readDb(store) {
             ? {
                 secret: existing.auth.secret || fallback.auth.secret,
                 accounts: Array.isArray(existing.auth.accounts) ? existing.auth.accounts : [],
+                officerRequests: Array.isArray(existing.auth.officerRequests) ? existing.auth.officerRequests : [],
               }
             : fallback.auth,
       };
@@ -112,15 +121,12 @@ function checkRole(user, minRole) {
 
 export default async (req, context) => {
   const url = new URL(req.url);
+  const siteUrl = url.origin;
   const method = req.method.toUpperCase();
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
   if (pathname === '/api/health' && method === 'GET') {
-    return Response.json({
-      ok: true,
-      platform: 'netlify',
-      time: new Date().toISOString(),
-    });
+    return Response.json({ ok: true, platform: 'netlify', time: new Date().toISOString() });
   }
 
   const store = openStore(context);
@@ -129,12 +135,11 @@ export default async (req, context) => {
   const user = token ? verifySessionToken(db, token) : null;
 
   try {
-    // GET /api/state (public read-only, never leaks secrets)
     if (pathname === '/api/state' && method === 'GET') {
       return Response.json(enrichState(db));
     }
 
-    // ───────── AUTH & ROLES ─────────
+    // ───────── AUTH & OFFICER EMAIL APPROVAL ─────────
 
     if (pathname === '/api/auth/me' && method === 'GET') {
       return Response.json({ user: user || null, authMeta: getAuthMeta(db) });
@@ -172,10 +177,122 @@ export default async (req, context) => {
       if (!account || !verifyPassword(body.password, account.passwordSalt, account.passwordHash)) {
         return Response.json({ error: 'Invalid username or password' }, { status: 401 });
       }
-      // Persist secret if it was newly generated during readDb
       await writeDb(store, db);
       const newToken = signSessionToken(db, account);
       return Response.json({ token: newToken, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
+    }
+
+    // User requests Officer role -> sends approval email to sole Admin
+    if (pathname === '/api/auth/request-officer' && method === 'POST') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
+      const auth = ensureAuthState(db);
+      const account = auth.accounts.find((a) => a.id === user.id);
+      if (!account) return Response.json({ error: 'Account not found' }, { status: 404 });
+      if (account.role === 'admin') return Response.json({ error: 'You are already the Admin' }, { status: 400 });
+      if (account.role === 'officer') return Response.json({ error: 'You already have the Officer role' }, { status: 400 });
+
+      const body = await parseBody(req);
+      const request = createOfficerRequest(db, {
+        account,
+        requestedBy: account.username,
+        reason: String(body.reason || '').trim(),
+      });
+      const toEmail = getApprovalEmail(db);
+      request.emailStatus = await sendOfficerApprovalEmail({
+        toEmail,
+        request,
+        siteUrl,
+        webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+      });
+      await recordAlert(db, {
+        type: 'warning',
+        title: `Officer approval requested: ${account.displayName}`,
+        message: `${account.displayName} (@${account.username}) requested Officer access. Approval sent to ${toEmail}.`,
+        source: 'approval',
+      });
+      await writeDb(store, db);
+      return Response.json({ ok: true, emailStatus: request.emailStatus, state: enrichState(db) }, { status: 201 });
+    }
+
+    // Admin lists Officer approval requests
+    if (pathname === '/api/auth/officer-requests' && method === 'GET') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const auth = ensureAuthState(db);
+      return Response.json({
+        approvalEmail: getApprovalEmail(db),
+        requests: auth.officerRequests.map((r) => sanitizeOfficerRequestForAdmin(r, siteUrl)),
+      });
+    }
+
+    // One-click email approval links (token-verified, 48h expiry)
+    const emailActionMatch = pathname.match(/^\/api\/auth\/officer-requests\/([^/]+)\/(approve|deny)$/);
+    if (emailActionMatch && method === 'GET') {
+      const auth = ensureAuthState(db);
+      const reqToken = decodeURIComponent(emailActionMatch[1]);
+      const action = emailActionMatch[2];
+      const request = auth.officerRequests.find((r) => r.token === reqToken);
+      const result = resolveOfficerRequestRecord(db, request, action, 'email');
+      if (!result.ok) {
+        return new Response(
+          renderApprovalHtmlPage({ ok: false, title: 'Approval Link Invalid', message: result.error, siteUrl }),
+          { status: result.status, headers: { 'content-type': 'text/html; charset=utf-8' } }
+        );
+      }
+      await recordAlert(db, {
+        type: action === 'approve' ? 'safe' : 'warning',
+        title:
+          action === 'approve'
+            ? `${result.account.displayName} approved as Officer!`
+            : `Officer request denied for ${result.account.displayName}`,
+        message: 'Resolved via Admin email approval link.',
+        source: 'email-approval',
+      });
+      await writeDb(store, db);
+      return new Response(
+        renderApprovalHtmlPage({
+          ok: action === 'approve',
+          title: action === 'approve' ? 'Officer Role Approved!' : 'Officer Request Denied',
+          message:
+            action === 'approve'
+              ? `${result.account.displayName} (@${result.account.username}) is now an Officer on CodeSquad.`
+              : `${result.account.displayName} (@${result.account.username}) remains a regular User.`,
+          siteUrl,
+        }),
+        { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }
+      );
+    }
+
+    // Admin resolves Officer request from Roles dashboard
+    const resolveMatch = pathname.match(/^\/api\/auth\/officer-requests\/([^/]+)\/resolve$/);
+    if (resolveMatch && method === 'POST') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const auth = ensureAuthState(db);
+      const id = decodeURIComponent(resolveMatch[1]);
+      const request = auth.officerRequests.find((r) => r.id === id);
+      const body = await parseBody(req);
+      const decision = body.decision === 'approve' ? 'approve' : 'deny';
+      const result = resolveOfficerRequestRecord(db, request, decision, 'dashboard');
+      if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+
+      await recordAlert(db, {
+        type: decision === 'approve' ? 'safe' : 'warning',
+        title:
+          decision === 'approve'
+            ? `${result.account.displayName} approved as Officer!`
+            : `Officer request denied for ${result.account.displayName}`,
+        message: `Resolved by Admin (@${user.username}) from the Roles tab.`,
+        source: 'approval',
+      });
+      await writeDb(store, db);
+      return Response.json({
+        result,
+        accounts: auth.accounts.map(sanitizeAccount),
+        requests: auth.officerRequests.map((r) => sanitizeOfficerRequestForAdmin(r, siteUrl)),
+        state: enrichState(db),
+      });
     }
 
     if (pathname === '/api/auth/accounts' && method === 'GET') {
@@ -188,12 +305,31 @@ export default async (req, context) => {
       const denied = checkRole(user, 'admin');
       if (denied) return denied;
       const body = await parseBody(req);
+      const requestedRole = normalizeRole(body.role);
       try {
-        const account = createAccountRecord(db, body);
+        const initialRole = requestedRole === 'officer' ? 'user' : requestedRole;
+        const account = createAccountRecord(db, { ...body, role: initialRole });
+        let pendingRequest = null;
+        if (requestedRole === 'officer') {
+          const request = createOfficerRequest(db, {
+            account,
+            requestedBy: user.username,
+            reason: body.reason || 'New Officer account created — awaiting Admin email approval.',
+          });
+          const toEmail = getApprovalEmail(db);
+          request.emailStatus = await sendOfficerApprovalEmail({
+            toEmail,
+            request,
+            siteUrl,
+            webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+          });
+          pendingRequest = sanitizeOfficerRequestForAdmin(request, siteUrl);
+        }
         await writeDb(store, db);
         return Response.json(
           {
             account: sanitizeAccount(account),
+            pendingRequest,
             accounts: ensureAuthState(db).accounts.map(sanitizeAccount),
             state: enrichState(db),
           },
@@ -213,6 +349,7 @@ export default async (req, context) => {
       const account = auth.accounts.find((a) => a.id === id);
       if (!account) return Response.json({ error: 'Account not found' }, { status: 404 });
 
+      let pendingRequest = null;
       const body = await parseBody(req);
       if (body.role !== undefined) {
         const nextRole = normalizeRole(body.role);
@@ -222,7 +359,23 @@ export default async (req, context) => {
         if (account.role === 'admin' && nextRole !== 'admin') {
           return Response.json({ error: 'The sole Admin account cannot be demoted' }, { status: 400 });
         }
-        account.role = nextRole;
+        if (nextRole === 'officer' && account.role !== 'officer') {
+          const request = createOfficerRequest(db, {
+            account,
+            requestedBy: user.username,
+            reason: 'Promotion to Officer — awaiting Admin email approval.',
+          });
+          const toEmail = getApprovalEmail(db);
+          request.emailStatus = await sendOfficerApprovalEmail({
+            toEmail,
+            request,
+            siteUrl,
+            webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+          });
+          pendingRequest = sanitizeOfficerRequestForAdmin(request, siteUrl);
+        } else {
+          account.role = nextRole;
+        }
       }
       if (typeof body.displayName === 'string' && body.displayName.trim()) {
         account.displayName = body.displayName.trim().slice(0, 48);
@@ -245,6 +398,7 @@ export default async (req, context) => {
       await writeDb(store, db);
       return Response.json({
         account: sanitizeAccount(account),
+        pendingRequest,
         accounts: auth.accounts.map(sanitizeAccount),
         state: enrichState(db),
       });
@@ -257,12 +411,8 @@ export default async (req, context) => {
       const auth = ensureAuthState(db);
       const target = auth.accounts.find((a) => a.id === id);
       if (!target) return Response.json({ error: 'Account not found' }, { status: 404 });
-      if (target.id === user.id) {
-        return Response.json({ error: 'Cannot delete your own active Admin account' }, { status: 400 });
-      }
-      const otherAdmins = auth.accounts.filter((a) => a.id !== target.id && a.role === 'admin');
-      if (target.role === 'admin' && otherAdmins.length === 0) {
-        return Response.json({ error: 'Cannot delete the last Admin account' }, { status: 400 });
+      if (target.id === user.id || target.role === 'admin') {
+        return Response.json({ error: 'Cannot delete the sole Admin account' }, { status: 400 });
       }
       auth.accounts = auth.accounts.filter((a) => a.id !== id);
       await writeDb(store, db);
@@ -276,9 +426,7 @@ export default async (req, context) => {
       if (denied) return denied;
       const body = await parseBody(req);
       const { name, role, leetcodeUsername, gfgUsername, color, dailyGoalOverride, alertsEnabled, customNote } = body;
-      if (!name || !String(name).trim()) {
-        return Response.json({ error: 'Name is required' }, { status: 400 });
-      }
+      if (!name || !String(name).trim()) return Response.json({ error: 'Name is required' }, { status: 400 });
       if (!String(leetcodeUsername || '').trim() && !String(gfgUsername || '').trim()) {
         return Response.json({ error: 'Provide at least a LeetCode or GeeksforGeeks username' }, { status: 400 });
       }
@@ -464,6 +612,9 @@ export default async (req, context) => {
       if (typeof body.soundAlertsEnabled === 'boolean') s.soundAlertsEnabled = body.soundAlertsEnabled;
       if (typeof body.webhookUrl === 'string') s.webhookUrl = body.webhookUrl.trim();
       if (typeof body.webhookEnabled === 'boolean') s.webhookEnabled = body.webhookEnabled;
+      if (typeof body.adminApprovalEmail === 'string' && body.adminApprovalEmail.includes('@')) {
+        s.adminApprovalEmail = body.adminApprovalEmail.trim();
+      }
 
       await evaluateScheduledAlerts(db);
       await writeDb(store, db);

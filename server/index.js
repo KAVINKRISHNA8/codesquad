@@ -16,7 +16,13 @@ import {
   extractBearerToken,
   sanitizeAccount,
   getAuthMeta,
+  getApprovalEmail,
   createAccountRecord,
+  createOfficerRequest,
+  sanitizeOfficerRequestForAdmin,
+  resolveOfficerRequestRecord,
+  sendOfficerApprovalEmail,
+  renderApprovalHtmlPage,
   hasRole,
   normalizeRole,
   canEditMemberLog,
@@ -30,18 +36,22 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Initialize database + auth state
 const initialDb = loadDb();
 ensureAuthState(initialDb);
 saveDb(initialDb);
 
-// Attach current user (if valid Bearer token provided)
 app.use((req, _res, next) => {
   const db = loadDb();
   const token = extractBearerToken(req.headers.authorization);
   req.user = token ? verifySessionToken(db, token) : null;
   next();
 });
+
+function getSiteUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const host = req.headers['x-forwarded-host'] || req.get('host');
+  return `${proto}://${host}`;
+}
 
 function requireRole(minRole) {
   return (req, res, next) => {
@@ -55,28 +65,22 @@ function requireRole(minRole) {
   };
 }
 
-// Health check
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, uptime: process.uptime(), time: new Date().toISOString() });
 });
 
-// Public enriched dashboard state (never includes auth secrets or password hashes)
 app.get('/api/state', (_req, res) => {
   const db = loadDb();
   res.json(enrichState(db));
 });
 
-// ───────── AUTH & ROLE MANAGEMENT ─────────
+// ───────── AUTH & OFFICER EMAIL APPROVAL ─────────
 
 app.get('/api/auth/me', (req, res) => {
   const db = loadDb();
-  res.json({
-    user: req.user || null,
-    authMeta: getAuthMeta(db),
-  });
+  res.json({ user: req.user || null, authMeta: getAuthMeta(db) });
 });
 
-// First-time Admin setup (allowed ONLY when no admin account exists yet)
 app.post('/api/auth/setup-admin', (req, res) => {
   const db = loadDb();
   const authMeta = getAuthMeta(db);
@@ -85,13 +89,7 @@ app.post('/api/auth/setup-admin', (req, res) => {
   }
   const { username, displayName, password, memberId = null } = req.body || {};
   try {
-    const account = createAccountRecord(db, {
-      username,
-      displayName,
-      password,
-      role: 'admin',
-      memberId,
-    });
+    const account = createAccountRecord(db, { username, displayName, password, role: 'admin', memberId });
     saveDb(db);
     const token = signSessionToken(db, account);
     res.status(201).json({
@@ -105,7 +103,6 @@ app.post('/api/auth/setup-admin', (req, res) => {
   }
 });
 
-// Sign in with username + password
 app.post('/api/auth/login', (req, res) => {
   const db = loadDb();
   const auth = ensureAuthState(db);
@@ -116,29 +113,155 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Invalid username or password' });
   }
   const token = signSessionToken(db, account);
-  res.json({
-    token,
-    user: sanitizeAccount(account),
-    authMeta: getAuthMeta(db),
+  res.json({ token, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
+});
+
+// Any signed-in User can request the Officer role (triggers email approval to sole Admin)
+app.post('/api/auth/request-officer', requireRole('user'), async (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const account = auth.accounts.find((a) => a.id === req.user.id);
+  if (!account) return res.status(404).json({ error: 'Account not found' });
+  if (account.role === 'admin') return res.status(400).json({ error: 'You are already the Admin' });
+  if (account.role === 'officer') return res.status(400).json({ error: 'You already have the Officer role' });
+
+  const reason = String(req.body?.reason || '').trim();
+  const request = createOfficerRequest(db, { account, requestedBy: account.username, reason });
+  const toEmail = getApprovalEmail(db);
+  const siteUrl = getSiteUrl(req);
+  request.emailStatus = await sendOfficerApprovalEmail({
+    toEmail,
+    request,
+    siteUrl,
+    webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+  });
+  await recordAlert(db, {
+    type: 'warning',
+    title: `Officer approval requested: ${account.displayName}`,
+    message: `${account.displayName} (@${account.username}) requested Officer access. Approval sent to ${toEmail}.`,
+    source: 'approval',
+  });
+  saveDb(db);
+  res.status(201).json({
+    ok: true,
+    emailStatus: request.emailStatus,
+    state: enrichState(db),
   });
 });
 
-// List all accounts (Admin only)
-app.get('/api/auth/accounts', requireRole('admin'), (_req, res) => {
+// Admin views pending & recent Officer requests (with Approve/Deny links)
+app.get('/api/auth/officer-requests', requireRole('admin'), (req, res) => {
   const db = loadDb();
   const auth = ensureAuthState(db);
-  res.json({ accounts: auth.accounts.map(sanitizeAccount) });
+  const siteUrl = getSiteUrl(req);
+  res.json({
+    approvalEmail: getApprovalEmail(db),
+    requests: auth.officerRequests.map((r) => sanitizeOfficerRequestForAdmin(r, siteUrl)),
+  });
 });
 
-// Create account with role (Admin only)
-app.post('/api/auth/accounts', requireRole('admin'), (req, res) => {
+// One-click email approval links (token-verified, 48h expiry)
+app.get('/api/auth/officer-requests/:token/:action(approve|deny)', async (req, res) => {
   const db = loadDb();
-  const { username, displayName, password, role = 'user', memberId = null } = req.body || {};
+  const auth = ensureAuthState(db);
+  const { token, action } = req.params;
+  const siteUrl = getSiteUrl(req);
+  const request = auth.officerRequests.find((r) => r.token === token);
+  const result = resolveOfficerRequestRecord(db, request, action, 'email');
+  if (!result.ok) {
+    return res.status(result.status).send(
+      renderApprovalHtmlPage({
+        ok: false,
+        title: 'Approval Link Invalid',
+        message: result.error,
+        siteUrl,
+      })
+    );
+  }
+  await recordAlert(db, {
+    type: action === 'approve' ? 'safe' : 'warning',
+    title: action === 'approve'
+      ? `${result.account.displayName} approved as Officer!`
+      : `Officer request denied for ${result.account.displayName}`,
+    message: `Resolved via Admin email approval link.`,
+    source: 'email-approval',
+  });
+  saveDb(db);
+  res.send(
+    renderApprovalHtmlPage({
+      ok: action === 'approve',
+      title: action === 'approve' ? 'Officer Role Approved!' : 'Officer Request Denied',
+      message:
+        action === 'approve'
+          ? `${result.account.displayName} (@${result.account.username}) is now an Officer on CodeSquad.`
+          : `${result.account.displayName} (@${result.account.username}) remains a regular User.`,
+      siteUrl,
+    })
+  );
+});
+
+// Admin resolves Officer request from inside the dashboard
+app.post('/api/auth/officer-requests/:id/resolve', requireRole('admin'), async (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const request = auth.officerRequests.find((r) => r.id === req.params.id);
+  const decision = req.body?.decision === 'approve' ? 'approve' : 'deny';
+  const result = resolveOfficerRequestRecord(db, request, decision, 'dashboard');
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+
+  await recordAlert(db, {
+    type: decision === 'approve' ? 'safe' : 'warning',
+    title:
+      decision === 'approve'
+        ? `${result.account.displayName} approved as Officer!`
+        : `Officer request denied for ${result.account.displayName}`,
+    message: `Resolved by Admin (@${req.user.username}) from the Roles tab.`,
+    source: 'approval',
+  });
+  saveDb(db);
+  const siteUrl = getSiteUrl(req);
+  res.json({
+    result,
+    accounts: auth.accounts.map(sanitizeAccount),
+    requests: auth.officerRequests.map((r) => sanitizeOfficerRequestForAdmin(r, siteUrl)),
+    state: enrichState(db),
+  });
+});
+
+app.get('/api/auth/accounts', requireRole('admin'), (_req, res) => {
+  const db = loadDb();
+  res.json({ accounts: ensureAuthState(db).accounts.map(sanitizeAccount) });
+});
+
+// Create account (if Officer requested, creates as User + sends email approval request!)
+app.post('/api/auth/accounts', requireRole('admin'), async (req, res) => {
+  const db = loadDb();
+  const { username, displayName, password, role = 'user', memberId = null, reason = '' } = req.body || {};
+  const requestedRole = normalizeRole(role);
   try {
-    const account = createAccountRecord(db, { username, displayName, password, role, memberId });
+    const initialRole = requestedRole === 'officer' ? 'user' : requestedRole;
+    const account = createAccountRecord(db, { username, displayName, password, role: initialRole, memberId });
+    let pendingRequest = null;
+    if (requestedRole === 'officer') {
+      const request = createOfficerRequest(db, {
+        account,
+        requestedBy: req.user.username,
+        reason: reason || 'New Officer account created — awaiting Admin email approval.',
+      });
+      const toEmail = getApprovalEmail(db);
+      const siteUrl = getSiteUrl(req);
+      request.emailStatus = await sendOfficerApprovalEmail({
+        toEmail,
+        request,
+        siteUrl,
+        webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+      });
+      pendingRequest = sanitizeOfficerRequestForAdmin(request, siteUrl);
+    }
     saveDb(db);
     res.status(201).json({
       account: sanitizeAccount(account),
+      pendingRequest,
       accounts: ensureAuthState(db).accounts.map(sanitizeAccount),
       state: enrichState(db),
     });
@@ -147,13 +270,14 @@ app.post('/api/auth/accounts', requireRole('admin'), (req, res) => {
   }
 });
 
-// Update account role / displayName / linked member / password (Admin only)
-app.patch('/api/auth/accounts/:id', requireRole('admin'), (req, res) => {
+// Update account (promoting to Officer triggers email approval; Admin locked to sole owner)
+app.patch('/api/auth/accounts/:id', requireRole('admin'), async (req, res) => {
   const db = loadDb();
   const auth = ensureAuthState(db);
   const account = auth.accounts.find((a) => a.id === req.params.id);
   if (!account) return res.status(404).json({ error: 'Account not found' });
 
+  let pendingRequest = null;
   const { displayName, role, memberId, password } = req.body || {};
   if (role !== undefined) {
     const nextRole = normalizeRole(role);
@@ -163,7 +287,25 @@ app.patch('/api/auth/accounts/:id', requireRole('admin'), (req, res) => {
     if (account.role === 'admin' && nextRole !== 'admin') {
       return res.status(400).json({ error: 'The sole Admin account cannot be demoted' });
     }
-    account.role = nextRole;
+    if (nextRole === 'officer' && account.role !== 'officer') {
+      // Require email approval instead of instant promotion
+      const request = createOfficerRequest(db, {
+        account,
+        requestedBy: req.user.username,
+        reason: 'Promotion to Officer — awaiting Admin email approval.',
+      });
+      const toEmail = getApprovalEmail(db);
+      const siteUrl = getSiteUrl(req);
+      request.emailStatus = await sendOfficerApprovalEmail({
+        toEmail,
+        request,
+        siteUrl,
+        webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+      });
+      pendingRequest = sanitizeOfficerRequestForAdmin(request, siteUrl);
+    } else {
+      account.role = nextRole;
+    }
   }
   if (typeof displayName === 'string' && displayName.trim()) {
     account.displayName = displayName.trim().slice(0, 48);
@@ -186,45 +328,34 @@ app.patch('/api/auth/accounts/:id', requireRole('admin'), (req, res) => {
   saveDb(db);
   res.json({
     account: sanitizeAccount(account),
+    pendingRequest,
     accounts: auth.accounts.map(sanitizeAccount),
     state: enrichState(db),
   });
 });
 
-// Delete account (Admin only)
 app.delete('/api/auth/accounts/:id', requireRole('admin'), (req, res) => {
   const db = loadDb();
   const auth = ensureAuthState(db);
   const target = auth.accounts.find((a) => a.id === req.params.id);
   if (!target) return res.status(404).json({ error: 'Account not found' });
-  if (target.id === req.user.id) {
-    return res.status(400).json({ error: 'Cannot delete your own active Admin account' });
-  }
-  const otherAdmins = auth.accounts.filter((a) => a.id !== target.id && a.role === 'admin');
-  if (target.role === 'admin' && otherAdmins.length === 0) {
-    return res.status(400).json({ error: 'Cannot delete the last Admin account' });
+  if (target.id === req.user.id || target.role === 'admin') {
+    return res.status(400).json({ error: 'Cannot delete the sole Admin account' });
   }
   auth.accounts = auth.accounts.filter((a) => a.id !== req.params.id);
   saveDb(db);
-  res.json({
-    accounts: auth.accounts.map(sanitizeAccount),
-    state: enrichState(db),
-  });
+  res.json({ accounts: auth.accounts.map(sanitizeAccount), state: enrichState(db) });
 });
 
 // ───────── SQUAD MEMBERS ─────────
 
-// Add friend (Officer or Admin)
 app.post('/api/members', requireRole('officer'), async (req, res) => {
   const { name, role, leetcodeUsername, gfgUsername, color, dailyGoalOverride, alertsEnabled, customNote } = req.body || {};
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: 'Name is required' });
-  }
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
   if (!String(leetcodeUsername || '').trim() && !String(gfgUsername || '').trim()) {
     return res.status(400).json({ error: 'Provide at least a LeetCode or GeeksforGeeks username' });
   }
 
-  // Only Admin can assign the admin role
   const requestedRole = normalizeRole(role);
   const safeRole = requestedRole === 'admin' && req.user.role !== 'admin' ? 'user' : requestedRole;
 
@@ -251,14 +382,9 @@ app.post('/api/members', requireRole('officer'), async (req, res) => {
     console.error('[api] Initial sync failed:', err.message);
   }
 
-  res.status(201).json({
-    memberId: member.id,
-    syncResult,
-    state: enrichState(db),
-  });
+  res.status(201).json({ memberId: member.id, syncResult, state: enrichState(db) });
 });
 
-// Update member details (Officer or Admin; only Admin can change roles to/from admin)
 app.patch('/api/members/:id', requireRole('officer'), (req, res) => {
   const db = loadDb();
   const member = db.members.find((m) => m.id === req.params.id);
@@ -285,7 +411,6 @@ app.patch('/api/members/:id', requireRole('officer'), (req, res) => {
   res.json({ state: enrichState(db) });
 });
 
-// Remove member (Admin only)
 app.delete('/api/members/:id', requireRole('admin'), (req, res) => {
   const db = loadDb();
   const before = db.members.length;
@@ -296,7 +421,6 @@ app.delete('/api/members/:id', requireRole('admin'), (req, res) => {
   res.json({ state: enrichState(db) });
 });
 
-// Sync single member live (User, Officer, or Admin — public friendly too)
 app.post('/api/members/:id/sync', async (req, res) => {
   const db = loadDb();
   const member = db.members.find((m) => m.id === req.params.id);
@@ -308,7 +432,6 @@ app.post('/api/members/:id/sync', async (req, res) => {
   res.json({ result, state: enrichState(db) });
 });
 
-// Sync all members live
 app.post('/api/sync', async (_req, res) => {
   const db = loadDb();
   const results = [];
@@ -327,7 +450,6 @@ app.post('/api/sync', async (_req, res) => {
   res.json({ results, state: enrichState(db) });
 });
 
-// Add manual solve log (User for own linked member, Officer/Admin for anyone)
 app.post('/api/logs', requireRole('user'), async (req, res) => {
   const { memberId, platform = 'leetcode', title = '', difficulty = 'Medium' } = req.body || {};
   if (!canEditMemberLog(req.user, memberId)) {
@@ -348,7 +470,11 @@ app.post('/api/logs', requireRole('user'), async (req, res) => {
     memberId,
     createdByAccountId: req.user.id,
     platform: ['leetcode', 'gfg', 'other'].includes(platform) ? platform : 'other',
-    title: String(title || '').trim() || `Solved a ${difficulty} problem on ${platform === 'gfg' ? 'GeeksforGeeks' : platform === 'leetcode' ? 'LeetCode' : 'Practice'}`,
+    title:
+      String(title || '').trim() ||
+      `Solved a ${difficulty} problem on ${
+        platform === 'gfg' ? 'GeeksforGeeks' : platform === 'leetcode' ? 'LeetCode' : 'Practice'
+      }`,
     difficulty: ['Easy', 'Medium', 'Hard'].includes(difficulty) ? difficulty : 'Medium',
     dateKey: todayKey,
     createdAt: new Date().toISOString(),
@@ -374,7 +500,6 @@ app.post('/api/logs', requireRole('user'), async (req, res) => {
   res.status(201).json({ log, state: enrichState(db) });
 });
 
-// Delete a manual solve log (Owner User or Officer/Admin)
 app.delete('/api/logs/:id', requireRole('user'), (req, res) => {
   const db = loadDb();
   const log = db.manualLogs.find((l) => l.id === req.params.id);
@@ -387,7 +512,6 @@ app.delete('/api/logs/:id', requireRole('user'), (req, res) => {
   res.json({ state: enrichState(db) });
 });
 
-// Update squad settings & alert preferences (Admin only)
 app.patch('/api/settings', requireRole('admin'), async (req, res) => {
   const db = loadDb();
   const s = db.settings;
@@ -403,13 +527,15 @@ app.patch('/api/settings', requireRole('admin'), async (req, res) => {
   if (typeof body.soundAlertsEnabled === 'boolean') s.soundAlertsEnabled = body.soundAlertsEnabled;
   if (typeof body.webhookUrl === 'string') s.webhookUrl = body.webhookUrl.trim();
   if (typeof body.webhookEnabled === 'boolean') s.webhookEnabled = body.webhookEnabled;
+  if (typeof body.adminApprovalEmail === 'string' && body.adminApprovalEmail.includes('@')) {
+    s.adminApprovalEmail = body.adminApprovalEmail.trim();
+  }
 
   saveDb(db);
   await evaluateScheduledAlerts(db);
   res.json({ state: enrichState(db) });
 });
 
-// Trigger manual nudge / alert (Officer or Admin)
 app.post('/api/alerts/trigger', requireRole('officer'), async (req, res) => {
   const { memberId = null, message = '' } = req.body || {};
   const db = loadDb();
@@ -445,7 +571,6 @@ app.post('/api/alerts/trigger', requireRole('officer'), async (req, res) => {
   res.status(201).json({ alert: entry, state: enrichState(db) });
 });
 
-// Clear alert history (Admin only)
 app.post('/api/alerts/clear', requireRole('admin'), (_req, res) => {
   const db = loadDb();
   db.alerts = [];
@@ -453,7 +578,6 @@ app.post('/api/alerts/clear', requireRole('admin'), (_req, res) => {
   res.json({ state: enrichState(db) });
 });
 
-// Clear demo data (Admin only)
 app.post('/api/demo/clear', requireRole('admin'), (_req, res) => {
   const db = loadDb();
   db.members = db.members.filter((m) => !m.isDemo);
@@ -463,7 +587,6 @@ app.post('/api/demo/clear', requireRole('admin'), (_req, res) => {
   res.json({ state: enrichState(db) });
 });
 
-// Restore sample demo data (Admin only)
 app.post('/api/demo/restore', requireRole('admin'), (_req, res) => {
   const db = loadDb();
   const { members, alerts } = createDemoData(db.settings.timezone);
@@ -476,7 +599,6 @@ app.post('/api/demo/restore', requireRole('admin'), (_req, res) => {
   res.json({ state: enrichState(db) });
 });
 
-// Serve built frontend in production
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get('*', (_req, res) => {
@@ -488,7 +610,6 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-// Background scheduler: check alerts every 60s
 setInterval(async () => {
   try {
     const db = loadDb();
@@ -498,7 +619,6 @@ setInterval(async () => {
   }
 }, 60 * 1000);
 
-// Background auto-sync for non-demo members
 setInterval(async () => {
   try {
     const db = loadDb();

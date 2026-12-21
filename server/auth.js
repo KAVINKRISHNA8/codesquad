@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 export const ROLES = ['user', 'officer', 'admin'];
 export const SOLE_ADMIN_USERNAME = 'kavin';
+export const DEFAULT_APPROVAL_EMAIL = 'kavinkrishna2007@gmail.com';
 
 export const ROLE_RANK = {
   user: 1,
@@ -18,6 +19,25 @@ export function normalizeRole(role) {
   return ROLES.includes(r) ? r : 'user';
 }
 
+export function getEnv(name) {
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.Netlify?.env?.get) {
+      const val = globalThis.Netlify.env.get(name);
+      if (val) return val;
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof process !== 'undefined' && process.env?.[name]) {
+      return process.env[name];
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
 export function ensureAuthState(db) {
   if (!db.auth || typeof db.auth !== 'object') {
     db.auth = {};
@@ -28,7 +48,9 @@ export function ensureAuthState(db) {
   if (!Array.isArray(db.auth.accounts)) {
     db.auth.accounts = [];
   }
-  // Ensure every member has a role field
+  if (!Array.isArray(db.auth.officerRequests)) {
+    db.auth.officerRequests = [];
+  }
   for (const m of db.members || []) {
     if (!ROLES.includes(m.role)) {
       m.role = 'user';
@@ -55,8 +77,7 @@ export function verifyPassword(password, salt, expectedHash) {
 }
 
 function getSigningSecret(db) {
-  const envSecret =
-    (typeof process !== 'undefined' && process.env?.AUTH_SECRET) || null;
+  const envSecret = getEnv('AUTH_SECRET');
   if (envSecret && envSecret.length >= 16) return envSecret;
   return ensureAuthState(db).secret;
 }
@@ -131,13 +152,29 @@ export function sanitizeAccount(account) {
   };
 }
 
+export function getApprovalEmail(db) {
+  return (
+    getEnv('ADMIN_APPROVAL_EMAIL') ||
+    db?.settings?.adminApprovalEmail ||
+    DEFAULT_APPROVAL_EMAIL
+  );
+}
+
+export function isEmailProviderConfigured() {
+  return Boolean(getEnv('RESEND_API_KEY'));
+}
+
 export function getAuthMeta(db) {
   const auth = ensureAuthState(db);
   const adminAccount = auth.accounts.find((a) => a.role === 'admin');
+  const pendingOfficerCount = auth.officerRequests.filter((r) => r.status === 'pending').length;
   return {
     needsAdminSetup: !adminAccount,
     soleAdminUsername: adminAccount ? adminAccount.username : SOLE_ADMIN_USERNAME,
     accountCount: auth.accounts.length,
+    pendingOfficerCount,
+    approvalEmail: getApprovalEmail(db),
+    emailProviderConfigured: isEmailProviderConfigured(),
   };
 }
 
@@ -176,7 +213,6 @@ export function createAccountRecord(db, { username, displayName, password, role 
   };
 
   auth.accounts.push(account);
-  // Keep linked member's displayed role badge in sync
   if (account.memberId) {
     const member = (db.members || []).find((m) => m.id === account.memberId);
     if (member) member.role = account.role;
@@ -184,10 +220,231 @@ export function createAccountRecord(db, { username, displayName, password, role 
   return account;
 }
 
+export function createOfficerRequest(db, { account, requestedBy = null, reason = '' }) {
+  const auth = ensureAuthState(db);
+  // Cancel any older pending request for the same account
+  for (const r of auth.officerRequests) {
+    if (r.accountId === account.id && r.status === 'pending') {
+      r.status = 'superseded';
+      r.resolvedAt = new Date().toISOString();
+    }
+  }
+
+  const request = {
+    id: crypto.randomUUID(),
+    token: crypto.randomBytes(24).toString('hex'),
+    accountId: account.id,
+    username: account.username,
+    displayName: account.displayName || account.username,
+    requestedBy: requestedBy || account.username,
+    reason: String(reason || '').trim().slice(0, 280),
+    status: 'pending', // 'pending' | 'approved' | 'denied' | 'superseded'
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+    resolvedAt: null,
+    resolvedVia: null,
+    emailStatus: { sent: false, provider: null, message: 'Not dispatched yet' },
+  };
+
+  auth.officerRequests.unshift(request);
+  if (auth.officerRequests.length > 50) {
+    auth.officerRequests = auth.officerRequests.slice(0, 50);
+  }
+  return request;
+}
+
+export function sanitizeOfficerRequestForAdmin(r, siteUrl = '') {
+  const base = String(siteUrl || '').replace(/\/+$/, '');
+  return {
+    id: r.id,
+    accountId: r.accountId,
+    username: r.username,
+    displayName: r.displayName,
+    requestedBy: r.requestedBy,
+    reason: r.reason,
+    status: r.status,
+    createdAt: r.createdAt,
+    expiresAt: r.expiresAt,
+    resolvedAt: r.resolvedAt,
+    resolvedVia: r.resolvedVia,
+    emailStatus: r.emailStatus,
+    approveUrl: base ? `${base}/api/auth/officer-requests/${r.token}/approve` : `/api/auth/officer-requests/${r.token}/approve`,
+    denyUrl: base ? `${base}/api/auth/officer-requests/${r.token}/deny` : `/api/auth/officer-requests/${r.token}/deny`,
+  };
+}
+
+export function resolveOfficerRequestRecord(db, request, decision, via = 'dashboard') {
+  const auth = ensureAuthState(db);
+  if (!request) return { ok: false, status: 404, error: 'Approval request not found' };
+  if (request.status !== 'pending') {
+    return { ok: false, status: 409, error: `This request was already ${request.status}` };
+  }
+  if (new Date(request.expiresAt).getTime() < Date.now()) {
+    request.status = 'expired';
+    request.resolvedAt = new Date().toISOString();
+    return { ok: false, status: 410, error: 'This approval link has expired (48h limit)' };
+  }
+
+  const account = auth.accounts.find((a) => a.id === request.accountId);
+  if (!account) {
+    request.status = 'denied';
+    request.resolvedAt = new Date().toISOString();
+    return { ok: false, status: 404, error: 'Associated account no longer exists' };
+  }
+  if (account.role === 'admin') {
+    return { ok: false, status: 400, error: 'Cannot modify the sole Admin role' };
+  }
+
+  if (decision === 'approve') {
+    account.role = 'officer';
+    if (account.memberId) {
+      const linked = (db.members || []).find((m) => m.id === account.memberId);
+      if (linked) linked.role = 'officer';
+    }
+    request.status = 'approved';
+  } else {
+    account.role = 'user';
+    if (account.memberId) {
+      const linked = (db.members || []).find((m) => m.id === account.memberId);
+      if (linked) linked.role = 'user';
+    }
+    request.status = 'denied';
+  }
+
+  request.resolvedAt = new Date().toISOString();
+  request.resolvedVia = via;
+  return { ok: true, decision: request.status, account: sanitizeAccount(account), request };
+}
+
+export async function sendOfficerApprovalEmail({ toEmail, request, siteUrl, webhookUrl = '' }) {
+  const base = String(siteUrl || '').replace(/\/+$/, '');
+  const approveUrl = `${base}/api/auth/officer-requests/${request.token}/approve`;
+  const denyUrl = `${base}/api/auth/officer-requests/${request.token}/deny`;
+  const resendApiKey = getEnv('RESEND_API_KEY');
+  const fromEmail = getEnv('RESEND_FROM_EMAIL') || 'CodeSquad <onboarding@resend.dev>';
+
+  const subject = `[CodeSquad] Officer Approval Needed: ${request.displayName} (@${request.username})`;
+  const html = `
+    <div style="font-family:Inter,system-ui,sans-serif;background:#020617;color:#f1f5f9;padding:28px;border-radius:16px;max-width:520px;margin:0 auto;">
+      <h2 style="margin:0 0 8px;color:#38bdf8;">Officer Role Approval Request</h2>
+      <p style="margin:0 0 16px;color:#cbd5e1;font-size:14px;">
+        <strong>${request.displayName}</strong> (<code style="color:#f8fafc;">@${request.username}</code>) requested the <strong>Officer</strong> role on CodeSquad.
+      </p>
+      ${request.reason ? `<p style="margin:0 0 18px;padding:10px 12px;background:#0f172a;border-left:3px solid #38bdf8;font-size:13px;color:#e2e8f0;">"${request.reason}"</p>` : ''}
+      <div style="margin:22px 0;">
+        <a href="${approveUrl}" style="display:inline-block;background:#10b981;color:#020617;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;margin-right:10px;">Approve Officer</a>
+        <a href="${denyUrl}" style="display:inline-block;background:#e11d48;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;">Deny</a>
+      </div>
+      <p style="margin:14px 0 0;color:#64748b;font-size:11px;">
+        Only the sole Admin (${SOLE_ADMIN_USERNAME}) receives this approval link. Expires in 48 hours.
+      </p>
+    </div>
+  `;
+
+  // Primary: Resend API (free tier, zero SMTP setup)
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [toEmail],
+          subject,
+          html,
+        }),
+      });
+      if (res.ok) {
+        return {
+          sent: true,
+          provider: 'resend',
+          message: `Approval email sent to ${toEmail}`,
+        };
+      }
+      const errText = await res.text().catch(() => '');
+      return {
+        sent: false,
+        provider: 'resend',
+        message: `Resend error (${res.status}): ${errText.slice(0, 120)}`,
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: 'resend',
+        message: `Resend request failed: ${err.message}`,
+      };
+    }
+  }
+
+  // Secondary fallback: Webhook notification if enabled (e.g. Discord/Slack/Make/Zapier email relay)
+  if (webhookUrl && /^https?:\/\//i.test(webhookUrl)) {
+    try {
+      const isDiscord = webhookUrl.includes('discord.com/api/webhooks') || webhookUrl.includes('discordapp.com/api/webhooks');
+      const payload = isDiscord
+        ? {
+            content: `**Officer Role Approval Needed**\n**${request.displayName}** (@${request.username})${request.reason ? `\nReason: ${request.reason}` : ''}\nApprove: ${approveUrl}\nDeny: ${denyUrl}`,
+          }
+        : {
+            text: `Officer approval needed for ${request.displayName} (@${request.username})\nApprove: ${approveUrl}\nDeny: ${denyUrl}`,
+            toEmail,
+            approveUrl,
+            denyUrl,
+            request: { id: request.id, username: request.username, displayName: request.displayName, reason: request.reason },
+          };
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        return {
+          sent: true,
+          provider: 'webhook',
+          message: 'Approval links sent via configured webhook (add RESEND_API_KEY for direct email)',
+        };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return {
+    sent: false,
+    provider: 'pending-config',
+    message: `Approval queued for ${toEmail}. Add RESEND_API_KEY on Netlify to send inbox emails automatically — you can also approve directly in Roles tab.`,
+  };
+}
+
+export function renderApprovalHtmlPage({ ok, title, message, siteUrl }) {
+  const accent = ok ? '#10b981' : '#f43f5e';
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} — CodeSquad</title>
+</head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#020617;color:#f1f5f9;font-family:Inter,system-ui,sans-serif;padding:24px;">
+  <div style="max-width:440px;width:100%;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:28px;text-align:center;">
+    <div style="display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:12px;background:${accent}22;color:${accent};font-size:24px;margin-bottom:14px;">
+      ${ok ? '✓' : '!'}
+    </div>
+    <h1 style="margin:0 0 8px;font-size:20px;">${title}</h1>
+    <p style="margin:0 0 22px;color:#cbd5e1;font-size:14px;line-height:1.5;">${message}</p>
+    <a href="${siteUrl || '/'}" style="display:inline-block;background:#10b981;color:#020617;text-decoration:none;font-weight:700;font-size:13px;padding:10px 20px;border-radius:10px;">
+      Open CodeSquad
+    </a>
+  </div>
+</body>
+</html>`;
+}
+
 export function canEditMemberLog(user, memberId) {
   if (!user) return false;
   if (hasRole(user.role, 'officer')) return true;
-  // Regular User can log for their own linked member card
   return Boolean(user.memberId && user.memberId === memberId);
 }
 
@@ -195,12 +452,13 @@ export const PERMISSION_MATRIX = [
   { capability: 'View leaderboard, charts, heatmap & alerts', user: true, officer: true, admin: true },
   { capability: 'Sync LeetCode & GFG stats', user: true, officer: true, admin: true },
   { capability: 'Log solves for own linked profile', user: true, officer: true, admin: true },
+  { capability: 'Request Officer role (requires Admin email approval)', user: true, officer: false, admin: false },
   { capability: 'Log/delete solves for any friend', user: false, officer: true, admin: true },
   { capability: 'Add & edit squad members', user: false, officer: true, admin: true },
   { capability: 'Send instant alerts / nudges', user: false, officer: true, admin: true },
   { capability: 'Toggle per-member alert rules', user: false, officer: true, admin: true },
   { capability: 'Remove members from squad', user: false, officer: false, admin: true },
   { capability: 'Change global goal, deadline & webhook', user: false, officer: false, admin: true },
-  { capability: 'Manage accounts & assign Admin/Officer/User roles', user: false, officer: false, admin: true },
+  { capability: 'Manage accounts & approve Officer requests', user: false, officer: false, admin: true },
   { capability: 'Clear alert history & demo data', user: false, officer: false, admin: true },
 ];

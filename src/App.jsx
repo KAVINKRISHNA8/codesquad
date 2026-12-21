@@ -391,7 +391,7 @@ export default function App() {
               { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
-              { id: 'roles', label: 'Roles', icon: ShieldCheck, dot: state.authMeta?.needsAdminSetup },
+              { id: 'roles', label: 'Roles', icon: ShieldCheck, badge: state.authMeta?.pendingOfficerCount || 0 },
             ].map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;

@@ -48,6 +48,10 @@ export const api = {
   createAccount: (payload) => request('/api/auth/accounts', { method: 'POST', body: JSON.stringify(payload) }),
   updateAccount: (id, payload) => request(`/api/auth/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteAccount: (id) => request(`/api/auth/accounts/${id}`, { method: 'DELETE' }),
+  requestOfficer: (payload) => request('/api/auth/request-officer', { method: 'POST', body: JSON.stringify(payload || {}) }),
+  listOfficerRequests: () => request('/api/auth/officer-requests'),
+  resolveOfficerRequest: (id, decision) =>
+    request(`/api/auth/officer-requests/${id}/resolve`, { method: 'POST', body: JSON.stringify({ decision }) }),
   // Squad
   addMember: (payload) => request('/api/members', { method: 'POST', body: JSON.stringify(payload) }),
   updateMember: (id, payload) => request(`/api/members/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),

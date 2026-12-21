@@ -302,6 +302,7 @@ function defaultState() {
       soundAlertsEnabled: true,
       webhookUrl: '',
       webhookEnabled: false,
+      adminApprovalEmail: 'kavinkrishna2007@gmail.com',
       lastAutoSyncAt: null,
     },
     members,
@@ -311,6 +312,7 @@ function defaultState() {
     auth: {
       secret: crypto.randomBytes(32).toString('hex'),
       accounts: [],
+      officerRequests: [],
     },
   };
 }
@@ -337,6 +339,7 @@ export function loadDb() {
             ? {
                 secret: parsed.auth.secret || fallback.auth.secret,
                 accounts: Array.isArray(parsed.auth.accounts) ? parsed.auth.accounts : [],
+                officerRequests: Array.isArray(parsed.auth.officerRequests) ? parsed.auth.officerRequests : [],
               }
             : fallback.auth,
       };
