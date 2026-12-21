@@ -618,6 +618,135 @@ app.delete('/api/members/:id', requireRole('admin'), (req, res) => {
   db.members = db.members.filter((m) => m.id !== req.params.id);
   if (db.members.length === before) return res.status(404).json({ error: 'Member not found' });
   db.manualLogs = db.manualLogs.filter((l) => l.memberId !== req.params.id);
+  for (const g of db.groups || []) {
+    g.memberIds = (g.memberIds || []).filter((id) => id !== req.params.id);
+  }
+  for (const b of db.batches || []) {
+    b.memberIds = (b.memberIds || []).filter((id) => id !== req.params.id);
+  }
+  saveDb(db);
+  res.json({ state: enrichState(db) });
+});
+
+// ───────── BATCHES (Officer & Admin only) ─────────
+
+app.post('/api/batches', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.batches)) db.batches = [];
+  const { name, description = '', color = '#6366f1', dailyGoal = null, memberIds = [] } = req.body || {};
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: 'Batch name is required' });
+  }
+  const batch = {
+    id: crypto.randomUUID(),
+    name: String(name).trim().slice(0, 64),
+    description: String(description || '').trim().slice(0, 200),
+    color: String(color || '#6366f1'),
+    dailyGoal: dailyGoal ? Math.min(20, Math.max(1, Number(dailyGoal) || 1)) : null,
+    memberIds: Array.isArray(memberIds) ? [...new Set(memberIds)] : [],
+    createdByAccountId: req.user.id,
+    createdByUsername: req.user.username,
+    createdAt: new Date().toISOString(),
+  };
+  db.batches.unshift(batch);
+  saveDb(db);
+  res.status(201).json({ batch, state: enrichState(db) });
+});
+
+app.patch('/api/batches/:id', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.batches)) db.batches = [];
+  const batch = db.batches.find((b) => b.id === req.params.id);
+  if (!batch) return res.status(404).json({ error: 'Batch not found' });
+
+  const { name, description, color, dailyGoal, memberIds } = req.body || {};
+  if (typeof name === 'string' && name.trim()) batch.name = name.trim().slice(0, 64);
+  if (description !== undefined) batch.description = String(description || '').trim().slice(0, 200);
+  if (typeof color === 'string' && color.trim()) batch.color = color.trim();
+  if (dailyGoal !== undefined) {
+    batch.dailyGoal = dailyGoal === '' || dailyGoal === null ? null : Math.min(20, Math.max(1, Number(dailyGoal) || 1));
+  }
+  if (Array.isArray(memberIds)) batch.memberIds = [...new Set(memberIds)];
+
+  saveDb(db);
+  res.json({ batch, state: enrichState(db) });
+});
+
+app.delete('/api/batches/:id', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.batches)) db.batches = [];
+  const before = db.batches.length;
+  db.batches = db.batches.filter((b) => b.id !== req.params.id);
+  if (db.batches.length === before) return res.status(404).json({ error: 'Batch not found' });
+  for (const g of db.groups || []) {
+    if (g.batchId === req.params.id) g.batchId = null;
+  }
+  saveDb(db);
+  res.json({ state: enrichState(db) });
+});
+
+// ───────── GROUPS (Any User, Officer, or Admin) ─────────
+
+app.post('/api/groups', requireRole('user'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.groups)) db.groups = [];
+  const { name, description = '', color = '#10b981', batchId = null, memberIds = [] } = req.body || {};
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: 'Group name is required' });
+  }
+  const safeBatchId =
+    batchId && (db.batches || []).some((b) => b.id === batchId) ? batchId : null;
+  const initialMembers = Array.isArray(memberIds) ? [...new Set(memberIds)] : [];
+  if (req.user.memberId && !initialMembers.includes(req.user.memberId)) {
+    initialMembers.push(req.user.memberId);
+  }
+  const group = {
+    id: crypto.randomUUID(),
+    name: String(name).trim().slice(0, 64),
+    description: String(description || '').trim().slice(0, 200),
+    color: String(color || '#10b981'),
+    batchId: safeBatchId,
+    memberIds: initialMembers,
+    createdByAccountId: req.user.id,
+    createdByUsername: req.user.username,
+    createdAt: new Date().toISOString(),
+  };
+  db.groups.unshift(group);
+  saveDb(db);
+  res.status(201).json({ group, state: enrichState(db) });
+});
+
+app.patch('/api/groups/:id', requireRole('user'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.groups)) db.groups = [];
+  const group = db.groups.find((g) => g.id === req.params.id);
+  if (!group) return res.status(404).json({ error: 'Group not found' });
+  if (!hasRole(req.user.role, 'officer') && group.createdByAccountId !== req.user.id) {
+    return res.status(403).json({ error: 'Users can only edit their own groups' });
+  }
+
+  const { name, description, color, batchId, memberIds } = req.body || {};
+  if (typeof name === 'string' && name.trim()) group.name = name.trim().slice(0, 64);
+  if (description !== undefined) group.description = String(description || '').trim().slice(0, 200);
+  if (typeof color === 'string' && color.trim()) group.color = color.trim();
+  if (batchId !== undefined) {
+    group.batchId = batchId && (db.batches || []).some((b) => b.id === batchId) ? batchId : null;
+  }
+  if (Array.isArray(memberIds)) group.memberIds = [...new Set(memberIds)];
+
+  saveDb(db);
+  res.json({ group, state: enrichState(db) });
+});
+
+app.delete('/api/groups/:id', requireRole('user'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.groups)) db.groups = [];
+  const group = db.groups.find((g) => g.id === req.params.id);
+  if (!group) return res.status(404).json({ error: 'Group not found' });
+  if (!hasRole(req.user.role, 'officer') && group.createdByAccountId !== req.user.id) {
+    return res.status(403).json({ error: 'Users can only delete their own groups' });
+  }
+  db.groups = db.groups.filter((g) => g.id !== req.params.id);
   saveDb(db);
   res.json({ state: enrichState(db) });
 });

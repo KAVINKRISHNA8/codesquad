@@ -270,11 +270,52 @@ export function enrichState(db) {
     hasDemoData: members.some((m) => m.isDemo),
   };
 
+  const memberMap = new Map(members.map((m) => [m.id, m]));
+
+  const groups = (db.groups || []).map((g) => {
+    const groupMembers = (g.memberIds || []).map((id) => memberMap.get(id)).filter(Boolean);
+    return {
+      ...g,
+      memberIds: groupMembers.map((m) => m.id),
+      stats: {
+        memberCount: groupMembers.length,
+        safeCount: groupMembers.filter((m) => m.computed.status === 'safe').length,
+        todayTotalSolves: groupMembers.reduce((s, m) => s + m.computed.todayTotal, 0),
+        combinedAllTime: groupMembers.reduce((s, m) => s + m.computed.combinedTotal, 0),
+      },
+    };
+  });
+
+  const batches = (db.batches || []).map((b) => {
+    const childGroups = groups.filter((g) => g.batchId === b.id);
+    const uniqueMemberIds = new Set();
+    for (const mId of b.memberIds || []) {
+      if (memberMap.has(mId)) uniqueMemberIds.add(mId);
+    }
+    for (const g of childGroups) {
+      for (const mId of g.memberIds) uniqueMemberIds.add(mId);
+    }
+    const batchMembers = Array.from(uniqueMemberIds).map((id) => memberMap.get(id)).filter(Boolean);
+    return {
+      ...b,
+      groupCount: childGroups.length,
+      memberIds: Array.from(uniqueMemberIds),
+      stats: {
+        memberCount: batchMembers.length,
+        safeCount: batchMembers.filter((m) => m.computed.status === 'safe').length,
+        todayTotalSolves: batchMembers.reduce((s, m) => s + m.computed.todayTotal, 0),
+        combinedAllTime: batchMembers.reduce((s, m) => s + m.computed.combinedTotal, 0),
+      },
+    };
+  });
+
   return {
     settings,
     deadline,
     summary,
     members: ranked,
+    batches,
+    groups,
     squadDaily,
     squadHeatmap,
     recentActivity: recentActivity.slice(0, 30),

@@ -14,6 +14,7 @@ import {
   X,
   LogIn,
   LogOut,
+  Layers,
 } from 'lucide-react';
 import { api, setAuthToken } from './lib/api.js';
 import { ROLE_META, hasRole } from './lib/roles.js';
@@ -23,6 +24,7 @@ import {
   showBrowserNotification,
 } from './lib/notifications.js';
 import DashboardView from './components/DashboardView.jsx';
+import BatchesView from './components/BatchesView.jsx';
 import AnalyticsView from './components/AnalyticsView.jsx';
 import AlertsView from './components/AlertsView.jsx';
 import RolesView from './components/RolesView.jsx';
@@ -398,6 +400,7 @@ export default function App() {
           <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
             {[
               { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
+              { id: 'batches', label: 'Batches', icon: Layers },
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
               { id: 'roles', label: 'Roles', icon: ShieldCheck, badge: state.authMeta?.pendingOfficerCount || 0 },
@@ -567,6 +570,19 @@ export default function App() {
               setMemberModalOpen(true);
             }}
             onTestBrowserAlert={handleTestAlert}
+          />
+        )}
+
+        {tab === 'batches' && (
+          <BatchesView
+            state={state}
+            currentUser={currentUser}
+            onStateChanged={(nextState) => applyNewState(nextState)}
+            onOpenAuth={() => {
+              setAuthModalMode('login');
+              setAuthModalOpen(true);
+            }}
+            showToast={showToast}
           />
         )}
 

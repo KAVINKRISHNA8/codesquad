@@ -48,6 +48,8 @@ function buildInitialState() {
       lastAutoSyncAt: null,
     },
     members,
+    batches: [],
+    groups: [],
     manualLogs: [],
     alerts,
     deliveredDedupeKeys: [],
@@ -77,6 +79,8 @@ async function readDb(store) {
         ...existing,
         settings: { ...fallback.settings, ...(existing.settings || {}) },
         members: Array.isArray(existing.members) ? existing.members : fallback.members,
+        batches: Array.isArray(existing.batches) ? existing.batches : [],
+        groups: Array.isArray(existing.groups) ? existing.groups : [],
         manualLogs: Array.isArray(existing.manualLogs) ? existing.manualLogs : [],
         alerts: Array.isArray(existing.alerts) ? existing.alerts : [],
         deliveredDedupeKeys: Array.isArray(existing.deliveredDedupeKeys) ? existing.deliveredDedupeKeys : [],
@@ -705,6 +709,153 @@ export default async (req, context) => {
       db.members = db.members.filter((m) => m.id !== id);
       if (db.members.length === before) return Response.json({ error: 'Member not found' }, { status: 404 });
       db.manualLogs = db.manualLogs.filter((l) => l.memberId !== id);
+      for (const g of db.groups || []) {
+        g.memberIds = (g.memberIds || []).filter((mid) => mid !== id);
+      }
+      for (const b of db.batches || []) {
+        b.memberIds = (b.memberIds || []).filter((mid) => mid !== id);
+      }
+      await writeDb(store, db);
+      return Response.json({ state: enrichState(db) });
+    }
+
+    // ───────── BATCHES (Officer & Admin only) ─────────
+
+    if (pathname === '/api/batches' && method === 'POST') {
+      const denied = checkRole(user, 'officer');
+      if (denied) {
+        return Response.json(
+          { error: user ? 'Only Officers and Admins can create Batches (Users can create Groups only)' : 'Sign in as Officer or Admin to create a Batch' },
+          { status: user ? 403 : 401 }
+        );
+      }
+      if (!Array.isArray(db.batches)) db.batches = [];
+      const body = await parseBody(req);
+      if (!body.name || !String(body.name).trim()) {
+        return Response.json({ error: 'Batch name is required' }, { status: 400 });
+      }
+      const batch = {
+        id: crypto.randomUUID(),
+        name: String(body.name).trim().slice(0, 64),
+        description: String(body.description || '').trim().slice(0, 200),
+        color: String(body.color || '#6366f1'),
+        dailyGoal: body.dailyGoal ? Math.min(20, Math.max(1, Number(body.dailyGoal) || 1)) : null,
+        memberIds: Array.isArray(body.memberIds) ? [...new Set(body.memberIds)] : [],
+        createdByAccountId: user.id,
+        createdByUsername: user.username,
+        createdAt: new Date().toISOString(),
+      };
+      db.batches.unshift(batch);
+      await writeDb(store, db);
+      return Response.json({ batch, state: enrichState(db) }, { status: 201 });
+    }
+
+    const batchMatch = pathname.match(/^\/api\/batches\/([^/]+)$/);
+    if (batchMatch && method === 'PATCH') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.batches)) db.batches = [];
+      const id = decodeURIComponent(batchMatch[1]);
+      const batch = db.batches.find((b) => b.id === id);
+      if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
+
+      const body = await parseBody(req);
+      if (typeof body.name === 'string' && body.name.trim()) batch.name = body.name.trim().slice(0, 64);
+      if (body.description !== undefined) batch.description = String(body.description || '').trim().slice(0, 200);
+      if (typeof body.color === 'string' && body.color.trim()) batch.color = body.color.trim();
+      if (body.dailyGoal !== undefined) {
+        batch.dailyGoal =
+          body.dailyGoal === '' || body.dailyGoal === null ? null : Math.min(20, Math.max(1, Number(body.dailyGoal) || 1));
+      }
+      if (Array.isArray(body.memberIds)) batch.memberIds = [...new Set(body.memberIds)];
+
+      await writeDb(store, db);
+      return Response.json({ batch, state: enrichState(db) });
+    }
+
+    if (batchMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.batches)) db.batches = [];
+      const id = decodeURIComponent(batchMatch[1]);
+      const before = db.batches.length;
+      db.batches = db.batches.filter((b) => b.id !== id);
+      if (db.batches.length === before) return Response.json({ error: 'Batch not found' }, { status: 404 });
+      for (const g of db.groups || []) {
+        if (g.batchId === id) g.batchId = null;
+      }
+      await writeDb(store, db);
+      return Response.json({ state: enrichState(db) });
+    }
+
+    // ───────── GROUPS (Any User, Officer, or Admin) ─────────
+
+    if (pathname === '/api/groups' && method === 'POST') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
+      if (!Array.isArray(db.groups)) db.groups = [];
+      const body = await parseBody(req);
+      if (!body.name || !String(body.name).trim()) {
+        return Response.json({ error: 'Group name is required' }, { status: 400 });
+      }
+      const safeBatchId =
+        body.batchId && (db.batches || []).some((b) => b.id === body.batchId) ? body.batchId : null;
+      const initialMembers = Array.isArray(body.memberIds) ? [...new Set(body.memberIds)] : [];
+      if (user.memberId && !initialMembers.includes(user.memberId)) {
+        initialMembers.push(user.memberId);
+      }
+      const group = {
+        id: crypto.randomUUID(),
+        name: String(body.name).trim().slice(0, 64),
+        description: String(body.description || '').trim().slice(0, 200),
+        color: String(body.color || '#10b981'),
+        batchId: safeBatchId,
+        memberIds: initialMembers,
+        createdByAccountId: user.id,
+        createdByUsername: user.username,
+        createdAt: new Date().toISOString(),
+      };
+      db.groups.unshift(group);
+      await writeDb(store, db);
+      return Response.json({ group, state: enrichState(db) }, { status: 201 });
+    }
+
+    const groupMatch = pathname.match(/^\/api\/groups\/([^/]+)$/);
+    if (groupMatch && method === 'PATCH') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
+      if (!Array.isArray(db.groups)) db.groups = [];
+      const id = decodeURIComponent(groupMatch[1]);
+      const group = db.groups.find((g) => g.id === id);
+      if (!group) return Response.json({ error: 'Group not found' }, { status: 404 });
+      if (!hasRole(user.role, 'officer') && group.createdByAccountId !== user.id) {
+        return Response.json({ error: 'Users can only edit their own groups' }, { status: 403 });
+      }
+
+      const body = await parseBody(req);
+      if (typeof body.name === 'string' && body.name.trim()) group.name = body.name.trim().slice(0, 64);
+      if (body.description !== undefined) group.description = String(body.description || '').trim().slice(0, 200);
+      if (typeof body.color === 'string' && body.color.trim()) group.color = body.color.trim();
+      if (body.batchId !== undefined) {
+        group.batchId = body.batchId && (db.batches || []).some((b) => b.id === body.batchId) ? body.batchId : null;
+      }
+      if (Array.isArray(body.memberIds)) group.memberIds = [...new Set(body.memberIds)];
+
+      await writeDb(store, db);
+      return Response.json({ group, state: enrichState(db) });
+    }
+
+    if (groupMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
+      if (!Array.isArray(db.groups)) db.groups = [];
+      const id = decodeURIComponent(groupMatch[1]);
+      const group = db.groups.find((g) => g.id === id);
+      if (!group) return Response.json({ error: 'Group not found' }, { status: 404 });
+      if (!hasRole(user.role, 'officer') && group.createdByAccountId !== user.id) {
+        return Response.json({ error: 'Users can only delete their own groups' }, { status: 403 });
+      }
+      db.groups = db.groups.filter((g) => g.id !== id);
       await writeDb(store, db);
       return Response.json({ state: enrichState(db) });
     }
