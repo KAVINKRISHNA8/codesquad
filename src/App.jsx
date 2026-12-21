@@ -43,6 +43,7 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState('login');
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   const [logMember, setLogMember] = useState(null);
@@ -126,6 +127,14 @@ export default function App() {
     setAuthToken(res.token);
     setCurrentUser(res.user);
     showToast(`Signed in as ${res.user.displayName} (${res.user.role.toUpperCase()})`, 'success');
+  }
+
+  async function handleRegister(payload) {
+    const res = await api.register(payload);
+    setAuthToken(res.token);
+    setCurrentUser(res.user);
+    applyNewState(res.state);
+    showToast(`Welcome ${res.user.displayName}! Joined as USER.`, 'success');
   }
 
   async function handleSetupAdmin(payload) {
@@ -448,17 +457,33 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => setAuthModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-950 transition ${
-                  state.authMeta?.needsAdminSetup
-                    ? 'bg-purple-400 hover:bg-purple-300'
-                    : 'bg-emerald-500 hover:bg-emerald-400'
-                }`}
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>{state.authMeta?.needsAdminSetup ? 'Set Up Admin' : 'Sign In'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {!state.authMeta?.needsAdminSetup && (
+                  <button
+                    onClick={() => {
+                      setAuthModalMode('register');
+                      setAuthModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+                  >
+                    <span>Join</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setAuthModalMode('login');
+                    setAuthModalOpen(true);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                    state.authMeta?.needsAdminSetup
+                      ? 'bg-purple-400 text-slate-950 hover:bg-purple-300'
+                      : 'border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>{state.authMeta?.needsAdminSetup ? 'Set Up Admin' : 'Sign In'}</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -561,10 +586,12 @@ export default function App() {
       {/* Modals */}
       <AuthModal
         open={authModalOpen}
+        initialMode={authModalMode}
         onClose={() => setAuthModalOpen(false)}
         needsAdminSetup={Boolean(state.authMeta?.needsAdminSetup)}
         members={state.members}
         onLogin={handleLogin}
+        onRegister={handleRegister}
         onSetupAdmin={handleSetupAdmin}
       />
 

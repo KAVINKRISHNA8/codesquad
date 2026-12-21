@@ -187,6 +187,58 @@ export default async (req, context) => {
       return Response.json({ token: newToken, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
     }
 
+    // Public self-signup — strictly locked to the "user" role!
+    if (pathname === '/api/auth/register' && method === 'POST') {
+      const body = await parseBody(req);
+      const cleanName = String(body.displayName || body.username || '').trim();
+      const lc = String(body.leetcodeUsername || '').trim();
+      const gfg = String(body.gfgUsername || '').trim();
+
+      try {
+        let linkedMember = null;
+        if (lc || gfg) {
+          linkedMember = createEmptyMember({
+            name: cleanName,
+            role: 'user',
+            leetcodeUsername: lc,
+            gfgUsername: gfg,
+            color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
+          });
+        }
+
+        const account = createAccountRecord(db, {
+          username: body.username,
+          displayName: cleanName,
+          password: body.password,
+          role: 'user', // HARDCODED: public signups can NEVER become officer or admin
+          memberId: linkedMember ? linkedMember.id : null,
+        });
+
+        if (linkedMember) {
+          db.members.push(linkedMember);
+          try {
+            await syncMemberLive(linkedMember, db.settings.timezone);
+          } catch (err) {
+            console.error('[register] Initial sync failed:', err?.message);
+          }
+        }
+
+        await writeDb(store, db);
+        const newToken = signSessionToken(db, account);
+        return Response.json(
+          {
+            token: newToken,
+            user: sanitizeAccount(account),
+            authMeta: getAuthMeta(db),
+            state: enrichState(db),
+          },
+          { status: 201 }
+        );
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 400 });
+      }
+    }
+
     // Admin: list issued Officer credentials
     if (pathname === '/api/auth/officer-credentials' && method === 'GET') {
       const denied = checkRole(user, 'admin');

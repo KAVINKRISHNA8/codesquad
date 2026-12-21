@@ -119,6 +119,56 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ token, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
 });
 
+// Public self-signup — strictly locked to the "user" role!
+app.post('/api/auth/register', async (req, res) => {
+  const db = loadDb();
+  const { username, displayName, password, leetcodeUsername = '', gfgUsername = '' } = req.body || {};
+  const cleanName = String(displayName || username || '').trim();
+  const lc = String(leetcodeUsername || '').trim();
+  const gfg = String(gfgUsername || '').trim();
+
+  try {
+    let linkedMember = null;
+    if (lc || gfg) {
+      linkedMember = createEmptyMember({
+        name: cleanName,
+        role: 'user',
+        leetcodeUsername: lc,
+        gfgUsername: gfg,
+        color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
+      });
+    }
+
+    const account = createAccountRecord(db, {
+      username,
+      displayName: cleanName,
+      password,
+      role: 'user', // HARDCODED: public signups can NEVER become officer or admin
+      memberId: linkedMember ? linkedMember.id : null,
+    });
+
+    if (linkedMember) {
+      db.members.push(linkedMember);
+      try {
+        await syncMemberLive(linkedMember, db.settings.timezone);
+      } catch (err) {
+        console.error('[register] Initial sync failed:', err.message);
+      }
+    }
+
+    saveDb(db);
+    const token = signSessionToken(db, account);
+    res.status(201).json({
+      token,
+      user: sanitizeAccount(account),
+      authMeta: getAuthMeta(db),
+      state: enrichState(db),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // Admin: list issued Officer credentials (masked hints only)
 app.get('/api/auth/officer-credentials', requireRole('admin'), (_req, res) => {
   const db = loadDb();
