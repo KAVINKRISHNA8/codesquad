@@ -12,47 +12,75 @@ import {
 import { hasRole } from '../lib/roles.js';
 import { api } from '../lib/api.js';
 
+function createEmptyRow(index, defaultDifficulty = 'Medium') {
+  return {
+    id: `p${index + 1}-${Date.now().toString(36).slice(-4)}`,
+    url: '',
+    title: '',
+    difficulty: defaultDifficulty,
+  };
+}
+
 function TaskModal({ open, onClose, initialTask, onSave }) {
-  const [title, setTitle] = useState("Today's 2-Problem Challenge");
-  const [p1Url, setP1Url] = useState('');
-  const [p1Title, setP1Title] = useState('');
-  const [p1Diff, setP1Diff] = useState('Medium');
-  const [p2Url, setP2Url] = useState('');
-  const [p2Title, setP2Title] = useState('');
-  const [p2Diff, setP2Diff] = useState('Medium');
+  const [title, setTitle] = useState("Today's Challenge");
+  const [rows, setRows] = useState([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (open) {
-      setTitle(initialTask?.title || "Today's 2-Problem Challenge");
-      const p1 = initialTask?.problems?.[0];
-      const p2 = initialTask?.problems?.[1];
-      setP1Url(p1?.url || '');
-      setP1Title(p1?.title || '');
-      setP1Diff(p1?.difficulty || 'Easy');
-      setP2Url(p2?.url || '');
-      setP2Title(p2?.title || '');
-      setP2Diff(p2?.difficulty || 'Medium');
+      setTitle(initialTask?.title || "Today's Challenge");
+      if (initialTask?.problems?.length > 0) {
+        setRows(
+          initialTask.problems.map((p, idx) => ({
+            id: p.id || `p${idx + 1}`,
+            url: p.url || '',
+            title: p.title || '',
+            difficulty: p.difficulty || 'Medium',
+          }))
+        );
+      } else {
+        setRows([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
+      }
       setError('');
     }
   }, [open, initialTask]);
 
   if (!open) return null;
 
+  function updateRow(idx, patch) {
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  }
+
+  function addRow() {
+    if (rows.length >= 20) return;
+    setRows((prev) => [...prev, createEmptyRow(prev.length, 'Medium')]);
+  }
+
+  function removeRow(idx) {
+    if (rows.length <= 1) return;
+    setRows((prev) => prev.filter((_, i) => i !== idx));
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    const problems = [];
-    if (p1Url.trim()) problems.push({ id: 'p1', url: p1Url.trim(), title: p1Title.trim(), difficulty: p1Diff });
-    if (p2Url.trim()) problems.push({ id: 'p2', url: p2Url.trim(), title: p2Title.trim(), difficulty: p2Diff });
+    const problems = rows
+      .filter((r) => r.url.trim())
+      .map((r, idx) => ({
+        id: r.id || `p${idx + 1}`,
+        url: r.url.trim(),
+        title: r.title.trim(),
+        difficulty: r.difficulty,
+      }));
+
     if (problems.length === 0) {
-      return setError('Paste at least 1 problem link (recommended: 2 links).');
+      return setError('Paste at least 1 problem link.');
     }
 
     setSaving(true);
     try {
-      await onSave({ title: title.trim() || "Today's 2-Problem Challenge", problems });
+      await onSave({ title: title.trim() || "Today's Challenge", problems });
       onClose();
     } catch (err) {
       setError(err.message || 'Could not save task.');
@@ -63,14 +91,14 @@ function TaskModal({ open, onClose, initialTask, onSave }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
             <CheckSquare className="h-5 w-5 text-emerald-400" />
             <div>
-              <h2 className="text-base font-semibold text-white">Assign Today's 2 Problem Links</h2>
+              <h2 className="text-base font-semibold text-white">Assign Daily Problem Links</h2>
               <p className="text-[11px] text-slate-400">
-                Paste LeetCode or GeeksforGeeks URLs — titles &amp; platforms auto-detect
+                Add 2 or more LeetCode / GeeksforGeeks links — titles auto-detect
               </p>
             </div>
           </div>
@@ -82,7 +110,7 @@ function TaskModal({ open, onClose, initialTask, onSave }) {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} className="flex-1 space-y-3.5 overflow-y-auto p-5">
           {error && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               {error}
@@ -100,66 +128,66 @@ function TaskModal({ open, onClose, initialTask, onSave }) {
             />
           </div>
 
-          {/* Problem 1 */}
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
-            <span className="text-xs font-semibold text-amber-400">Problem 1</span>
-            <input
-              type="url"
-              value={p1Url}
-              onChange={(e) => setP1Url(e.target.value)}
-              placeholder="https://leetcode.com/problems/two-sum/"
-              required
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={p1Title}
-                onChange={(e) => setP1Title(e.target.value)}
-                placeholder="Title (auto-filled from link)"
-                className="col-span-2 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-              />
-              <select
-                value={p1Diff}
-                onChange={(e) => setP1Diff(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-              >
-                <option value="Easy">Easy</option>
-                <option value="Medium">Medium</option>
-                <option value="Hard">Hard</option>
-              </select>
-            </div>
+          <div className="space-y-3">
+            {rows.map((row, idx) => (
+              <div key={row.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-amber-400">Problem {idx + 1}</span>
+                  {rows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeRow(idx)}
+                      className="rounded p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-300 transition"
+                      title="Remove question"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={row.url}
+                  onChange={(e) => updateRow(idx, { url: e.target.value })}
+                  placeholder={
+                    idx === 0
+                      ? 'https://leetcode.com/problems/two-sum/'
+                      : 'https://leetcode.com/problems/... or https://www.geeksforgeeks.org/problems/...'
+                  }
+                  required={idx === 0}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={row.title}
+                    onChange={(e) => updateRow(idx, { title: e.target.value })}
+                    placeholder="Title (auto-filled from link)"
+                    className="col-span-2 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                  <select
+                    value={row.difficulty}
+                    onChange={(e) => updateRow(idx, { difficulty: e.target.value })}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="Easy">Easy</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Hard">Hard</option>
+                  </select>
+                </div>
+              </div>
+            ))}
           </div>
 
-          {/* Problem 2 */}
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
-            <span className="text-xs font-semibold text-emerald-400">Problem 2</span>
-            <input
-              type="url"
-              value={p2Url}
-              onChange={(e) => setP2Url(e.target.value)}
-              placeholder="https://www.geeksforgeeks.org/problems/kadanes-algorithm-1587115620/1"
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={p2Title}
-                onChange={(e) => setP2Title(e.target.value)}
-                placeholder="Title (auto-filled from link)"
-                className="col-span-2 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-              />
-              <select
-                value={p2Diff}
-                onChange={(e) => setP2Diff(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-              >
-                <option value="Easy">Easy</option>
-                <option value="Medium">Medium</option>
-                <option value="Hard">Hard</option>
-              </select>
-            </div>
-          </div>
+          {rows.length < 20 && (
+            <button
+              type="button"
+              onClick={addRow}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2 text-xs font-semibold text-indigo-300 hover:border-indigo-500/60 hover:bg-indigo-500/10 transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Another Question ({rows.length}/20)
+            </button>
+          )}
 
           <div className="flex justify-end gap-2 pt-1">
             <button
@@ -175,7 +203,7 @@ function TaskModal({ open, onClose, initialTask, onSave }) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 transition"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Assign Today's Task
+              Save Task ({rows.filter((r) => r.url.trim()).length})
             </button>
           </div>
         </form>
@@ -202,7 +230,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
   async function handleSaveTask(payload) {
     const res = await api.saveDailyTask(payload);
     onStateChanged(res.state);
-    showToast("Today's assigned task published to the squad!", 'success');
+    showToast(`Published ${payload.problems.length} problem(s) to today's task!`, 'success');
   }
 
   async function handleDeleteTask() {
@@ -228,6 +256,8 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
             {todayTask && (
               <span className="text-[11px] text-slate-400">
                 Assigned by <span className="font-mono text-sky-300">@{todayTask.assignedByUsername}</span> ·{' '}
+                <span className="font-mono text-slate-200">{todayTask.problems.length}</span>{' '}
+                {todayTask.problems.length === 1 ? 'problem' : 'problems'} ·{' '}
                 <span className="font-mono text-emerald-300">
                   {todayTask.allCompletedCount}/{members.length}
                 </span>{' '}
@@ -247,7 +277,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 transition"
             >
               {todayTask ? <Pencil className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-              {todayTask ? 'Edit 2 Links' : 'Assign 2 Links'}
+              {todayTask ? 'Add / Edit Questions' : 'Assign Questions'}
             </button>
             {todayTask && (
               <button
@@ -265,12 +295,11 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
       {!todayTask ? (
         <p className="mt-2 text-xs text-slate-400">
           {isOfficer
-            ? 'Click "Assign 2 Links" to post today’s LeetCode / GeeksforGeeks problems — everyone’s progress bar updates automatically as they solve them.'
-            : 'An Officer or Admin can post today’s 2 problem links here. Once completed, your progress updates automatically!'}
+            ? 'Click "Assign Questions" to post today’s LeetCode / GeeksforGeeks problems — you can add 2 or more anytime.'
+            : 'An Officer or Admin can post today’s problem links here. Progress updates automatically from your linked LeetCode account!'}
         </p>
       ) : (
         <div className="mt-4 space-y-3">
-          {/* Personal progress indicator when signed in & linked */}
           {myMember && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5">
               <div className="flex items-center justify-between text-xs">
@@ -292,7 +321,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
               </div>
               {!myMember.leetcodeUsername && (
                 <p className="mt-1.5 text-[11px] text-amber-300/90">
-                  No LeetCode ID linked on your card yet — click <strong>+ Add ID</strong> below so solved problems auto-sync!
+                  No LeetCode ID linked on your card yet — link your LeetCode account so solved problems auto-sync!
                 </p>
               )}
             </div>

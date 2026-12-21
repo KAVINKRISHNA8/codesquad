@@ -1022,11 +1022,11 @@ app.post('/api/invites/:code/accept', async (req, res) => {
 app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
   const db = loadDb();
   if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
-  const { title = "Today's 2-Problem Challenge", problems = [] } = req.body || {};
+  const { title = "Today's Challenge", problems = [] } = req.body || {};
 
   const cleanedProblems = (Array.isArray(problems) ? problems : [])
     .filter((p) => p && String(p.url || '').trim())
-    .slice(0, 2)
+    .slice(0, 20)
     .map((p, idx) => {
       const url = String(p.url).trim();
       const parsed = parseProblemLink(url);
@@ -1044,14 +1044,14 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
     });
 
   if (cleanedProblems.length === 0) {
-    return res.status(400).json({ error: 'Add at least 1 problem link (up to 2 problems)' });
+    return res.status(400).json({ error: 'Add at least 1 problem link' });
   }
 
   const todayKey = getDateKey(new Date(), db.settings.timezone);
   let existing = db.dailyTasks.find((t) => t.dateKey === todayKey);
 
   if (existing) {
-    existing.title = String(title || '').trim().slice(0, 64) || "Today's 2-Problem Challenge";
+    existing.title = String(title || '').trim().slice(0, 64) || "Today's Challenge";
     existing.problems = cleanedProblems;
     if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
     existing.updatedAt = new Date().toISOString();
@@ -1060,7 +1060,7 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
     existing = {
       id: crypto.randomUUID(),
       dateKey: todayKey,
-      title: String(title || '').trim().slice(0, 64) || "Today's 2-Problem Challenge",
+      title: String(title || '').trim().slice(0, 64) || "Today's Challenge",
       problems: cleanedProblems,
       completions: {},
       assignedByAccountId: req.user.id,

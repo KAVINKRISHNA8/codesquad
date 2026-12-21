@@ -1152,7 +1152,7 @@ export default async (req, context) => {
       try {
         cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
           .filter((p) => p && String(p.url || '').trim())
-          .slice(0, 2)
+          .slice(0, 20)
           .map((p, idx) => {
             const probUrl = String(p.url).trim();
             if (!/^https?:\/\//i.test(probUrl)) {
@@ -1173,14 +1173,14 @@ export default async (req, context) => {
       }
 
       if (cleanedProblems.length === 0) {
-        return Response.json({ error: 'Add at least 1 problem link (up to 2 problems)' }, { status: 400 });
+        return Response.json({ error: 'Add at least 1 problem link' }, { status: 400 });
       }
 
       const todayKey = getDateKey(new Date(), db.settings.timezone);
       let existing = db.dailyTasks.find((t) => t.dateKey === todayKey);
 
       if (existing) {
-        existing.title = String(body.title || '').trim().slice(0, 64) || "Today's 2-Problem Challenge";
+        existing.title = String(body.title || '').trim().slice(0, 64) || "Today's Challenge";
         existing.problems = cleanedProblems;
         if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
         existing.updatedAt = new Date().toISOString();
@@ -1189,7 +1189,7 @@ export default async (req, context) => {
         existing = {
           id: crypto.randomUUID(),
           dateKey: todayKey,
-          title: String(body.title || '').trim().slice(0, 64) || "Today's 2-Problem Challenge",
+          title: String(body.title || '').trim().slice(0, 64) || "Today's Challenge",
           problems: cleanedProblems,
           completions: {},
           assignedByAccountId: user.id,
