@@ -8,8 +8,8 @@ import { loadDb, saveDb, createEmptyMember, createDemoData, getDateKey } from '.
 import { syncMemberLive } from './fetchers.js';
 import { enrichState, evaluateScheduledAlerts, recordAlert } from './alerts.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.resolve(SERVER_DIR, '..', 'dist');
 const PORT = Number(process.env.PORT) || 3001;
 
 const app = express();
