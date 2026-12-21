@@ -1,0 +1,387 @@
+import crypto from 'node:crypto';
+import { getDateKey, shiftDateKey, saveDb } from './store.js';
+
+function getLocalClock(date = new Date(), timeZone = 'Asia/Kolkata') {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const get = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+    return { hour: get('hour') % 24, minute: get('minute'), second: get('second') };
+  } catch {
+    return { hour: date.getHours(), minute: date.getMinutes(), second: date.getSeconds() };
+  }
+}
+
+export function getDeadlineInfo(settings, now = new Date()) {
+  const timeZone = settings.timezone || 'Asia/Kolkata';
+  const todayKey = getDateKey(now, timeZone);
+  const clock = getLocalClock(now, timeZone);
+  const nowMinutes = clock.hour * 60 + clock.minute + clock.second / 60;
+
+  const [dlHour, dlMin] = String(settings.deadlineTime || '22:00')
+    .split(':')
+    .map((n) => Number(n) || 0);
+  const deadlineMinutes = dlHour * 60 + dlMin;
+  const warningLead = Math.max(15, Number(settings.warningMinutesBefore) || 180);
+
+  const minutesRemaining = Math.round(deadlineMinutes - nowMinutes);
+  const secondsRemaining = Math.round((deadlineMinutes - nowMinutes) * 60);
+  const isPastDeadline = nowMinutes >= deadlineMinutes;
+  const isWarningWindow = !isPastDeadline && nowMinutes >= deadlineMinutes - warningLead;
+
+  return {
+    todayKey,
+    timeZone,
+    deadlineTime: settings.deadlineTime || '22:00',
+    warningMinutesBefore: warningLead,
+    localTimeText: `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`,
+    minutesRemaining,
+    secondsRemaining,
+    isWarningWindow,
+    isPastDeadline,
+  };
+}
+
+export function computeStreak(combinedCalendar, todayKey) {
+  let start = todayKey;
+  if (!combinedCalendar[todayKey] || combinedCalendar[todayKey] <= 0) {
+    const yesterday = shiftDateKey(todayKey, -1);
+    if (!combinedCalendar[yesterday] || combinedCalendar[yesterday] <= 0) return 0;
+    start = yesterday;
+  }
+  let streak = 0;
+  let cursor = start;
+  for (let i = 0; i < 365; i++) {
+    if ((combinedCalendar[cursor] || 0) > 0) {
+      streak++;
+      cursor = shiftDateKey(cursor, -1);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+export function enrichState(db) {
+  const settings = db.settings;
+  const deadline = getDeadlineInfo(settings);
+  const todayKey = deadline.todayKey;
+
+  const logsByMember = {};
+  for (const log of db.manualLogs || []) {
+    if (!logsByMember[log.memberId]) logsByMember[log.memberId] = [];
+    logsByMember[log.memberId].push(log);
+  }
+
+  const members = (db.members || []).map((member) => {
+    const memberLogs = logsByMember[member.id] || [];
+    const combinedCalendar = {};
+
+    const lcCal = member.leetcode?.calendar || {};
+    const gfgCal = member.gfg?.calendar || {};
+
+    for (const [k, v] of Object.entries(lcCal)) {
+      combinedCalendar[k] = (combinedCalendar[k] || 0) + (Number(v) || 0);
+    }
+    for (const [k, v] of Object.entries(gfgCal)) {
+      combinedCalendar[k] = (combinedCalendar[k] || 0) + (Number(v) || 0);
+    }
+    for (const log of memberLogs) {
+      if (log.dateKey) {
+        combinedCalendar[log.dateKey] = (combinedCalendar[log.dateKey] || 0) + 1;
+      }
+    }
+
+    const todayLeetCode = Number(lcCal[todayKey]) || 0;
+    const todayGfg =
+      Number(gfgCal[todayKey]) ||
+      (member.gfg?.lastKnownDateKey === todayKey ? Number(member.gfg?.todaySolved) || 0 : 0);
+    const todayManual = memberLogs.filter((l) => l.dateKey === todayKey).length;
+    const todayTotal = todayLeetCode + todayGfg + todayManual;
+
+    const goal = Math.max(1, Number(member.dailyGoalOverride) || Number(settings.dailyGoal) || 1);
+    const remaining = Math.max(0, goal - todayTotal);
+
+    let status = 'pending';
+    if (todayTotal >= goal) {
+      status = 'safe';
+    } else if (todayTotal > 0) {
+      status = deadline.isPastDeadline ? 'missed' : 'progress';
+    } else if (deadline.isPastDeadline) {
+      status = 'missed';
+    } else if (deadline.isWarningWindow) {
+      status = 'risk';
+    } else {
+      status = 'pending';
+    }
+
+    const derivedStreak = computeStreak(combinedCalendar, todayKey);
+    const bestKnownStreak = Math.max(
+      derivedStreak,
+      todayTotal > 0 ? Math.max(member.leetcode?.streak || 0, member.gfg?.streak || 0) : 0
+    );
+
+    // Build last 30 days series for member
+    const last30 = [];
+    for (let i = 29; i >= 0; i--) {
+      const dk = shiftDateKey(todayKey, -i);
+      const lc = Number(lcCal[dk]) || 0;
+      const gfg = Number(gfgCal[dk]) || 0;
+      const man = memberLogs.filter((l) => l.dateKey === dk).length;
+      last30.push({ dateKey: dk, lc, gfg, manual: man, total: lc + gfg + man });
+    }
+
+    // Build 84-day (12-week) heatmap
+    const heatmap = [];
+    for (let i = 83; i >= 0; i--) {
+      const dk = shiftDateKey(todayKey, -i);
+      heatmap.push({ dateKey: dk, count: Number(combinedCalendar[dk]) || 0 });
+    }
+
+    const totalLeetCode = Number(member.leetcode?.totalSolved) || 0;
+    const totalGfg = Number(member.gfg?.totalSolved) || 0;
+    const totalManual = memberLogs.length;
+
+    return {
+      ...member,
+      computed: {
+        goal,
+        todayLeetCode,
+        todayGfg,
+        todayManual,
+        todayTotal,
+        remaining,
+        status,
+        streak: bestKnownStreak,
+        combinedTotal: totalLeetCode + totalGfg + totalManual,
+        totalLeetCode,
+        totalGfg,
+        totalManual,
+        last30,
+        heatmap,
+        last7Total: last30.slice(-7).reduce((acc, d) => acc + d.total, 0),
+        last30Total: last30.reduce((acc, d) => acc + d.total, 0),
+        manualLogsToday: memberLogs.filter((l) => l.dateKey === todayKey),
+      },
+    };
+  });
+
+  // Sort leaderboard: today's safe status & solves first, then streak, then combined total
+  const ranked = [...members].sort((a, b) => {
+    if (b.computed.todayTotal !== a.computed.todayTotal) return b.computed.todayTotal - a.computed.todayTotal;
+    if (b.computed.streak !== a.computed.streak) return b.computed.streak - a.computed.streak;
+    return b.computed.combinedTotal - a.computed.combinedTotal;
+  });
+
+  // Squad-wide daily trend (last 30 days)
+  const squadDaily = [];
+  for (let i = 29; i >= 0; i--) {
+    const dk = shiftDateKey(todayKey, -i);
+    const point = { dateKey: dk, label: dk.slice(5), lc: 0, gfg: 0, manual: 0, total: 0 };
+    for (const m of members) {
+      const d = m.computed.last30[29 - i];
+      point.lc += d.lc;
+      point.gfg += d.gfg;
+      point.manual += d.manual;
+      point.total += d.total;
+      point[m.id] = d.total;
+    }
+    squadDaily.push(point);
+  }
+
+  // Squad-wide 84-day heatmap
+  const squadHeatmap = [];
+  for (let i = 83; i >= 0; i--) {
+    const dk = shiftDateKey(todayKey, -i);
+    let count = 0;
+    for (const m of members) count += m.computed.heatmap[83 - i]?.count || 0;
+    squadHeatmap.push({ dateKey: dk, count });
+  }
+
+  // Recent combined activity feed
+  const recentActivity = [];
+  for (const m of members) {
+    for (const s of m.leetcode?.recentSubmissions || []) {
+      recentActivity.push({
+        id: `lc-${m.id}-${s.slug || s.title}-${s.timestamp}`,
+        memberId: m.id,
+        memberName: m.name,
+        memberColor: m.color,
+        platform: 'leetcode',
+        title: s.title,
+        difficulty: s.difficulty,
+        url: s.url || (s.slug ? `https://leetcode.com/problems/${s.slug}/` : null),
+        timestamp: s.timestamp,
+      });
+    }
+    for (const s of m.gfg?.recentSubmissions || []) {
+      recentActivity.push({
+        id: `gfg-${m.id}-${s.title}-${s.timestamp}`,
+        memberId: m.id,
+        memberName: m.name,
+        memberColor: m.color,
+        platform: 'gfg',
+        title: s.title,
+        difficulty: s.difficulty,
+        url: s.url || null,
+        timestamp: s.timestamp,
+      });
+    }
+  }
+  for (const log of db.manualLogs || []) {
+    const m = members.find((x) => x.id === log.memberId);
+    if (!m) continue;
+    recentActivity.push({
+      id: `manual-${log.id}`,
+      logId: log.id,
+      memberId: m.id,
+      memberName: m.name,
+      memberColor: m.color,
+      platform: log.platform || 'other',
+      title: log.title || 'Logged practice solve',
+      difficulty: log.difficulty || 'Medium',
+      isManual: true,
+      timestamp: new Date(log.createdAt).getTime(),
+    });
+  }
+  recentActivity.sort((a, b) => b.timestamp - a.timestamp);
+
+  const safeCount = members.filter((m) => m.computed.status === 'safe').length;
+  const progressCount = members.filter((m) => m.computed.status === 'progress').length;
+  const riskCount = members.filter((m) => m.computed.status === 'risk' || m.computed.status === 'missed').length;
+  const pendingCount = members.filter((m) => m.computed.status === 'pending').length;
+
+  const summary = {
+    totalMembers: members.length,
+    safeCount,
+    progressCount,
+    riskCount,
+    pendingCount,
+    todayTotalSolves: members.reduce((sum, m) => sum + m.computed.todayTotal, 0),
+    combinedAllTime: members.reduce((sum, m) => sum + m.computed.combinedTotal, 0),
+    longestStreak: members.reduce((max, m) => Math.max(max, m.computed.streak), 0),
+    hasDemoData: members.some((m) => m.isDemo),
+  };
+
+  return {
+    settings,
+    deadline,
+    summary,
+    members: ranked,
+    squadDaily,
+    squadHeatmap,
+    recentActivity: recentActivity.slice(0, 30),
+    alerts: (db.alerts || []).slice(0, 60),
+    manualLogs: (db.manualLogs || []).slice(-100).reverse(),
+  };
+}
+
+export async function dispatchWebhookIfEnabled(settings, alertEntry) {
+  if (!settings.webhookEnabled || !settings.webhookUrl) return { sent: false };
+  const url = String(settings.webhookUrl).trim();
+  if (!/^https?:\/\//i.test(url)) return { sent: false, error: 'Invalid webhook URL' };
+
+  try {
+    const isDiscord = url.includes('discord.com/api/webhooks') || url.includes('discordapp.com/api/webhooks');
+    const body = isDiscord
+      ? { content: `**${alertEntry.title}**\n${alertEntry.message}` }
+      : { text: `*${alertEntry.title}*\n${alertEntry.message}`, ...alertEntry };
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { sent: res.ok, status: res.status };
+  } catch (err) {
+    return { sent: false, error: err.message };
+  }
+}
+
+export async function recordAlert(db, { type, title, message, memberIds = [], memberNames = [], source = 'system', dedupeKey = null }) {
+  const deadline = getDeadlineInfo(db.settings);
+  if (dedupeKey && db.deliveredDedupeKeys.includes(dedupeKey)) {
+    return null;
+  }
+
+  const entry = {
+    id: crypto.randomUUID(),
+    type,
+    title,
+    message,
+    memberIds,
+    memberNames,
+    dateKey: deadline.todayKey,
+    createdAt: new Date().toISOString(),
+    source,
+  };
+
+  db.alerts.unshift(entry);
+  if (db.alerts.length > 100) db.alerts = db.alerts.slice(0, 100);
+
+  if (dedupeKey) {
+    db.deliveredDedupeKeys.push(dedupeKey);
+    if (db.deliveredDedupeKeys.length > 200) {
+      db.deliveredDedupeKeys = db.deliveredDedupeKeys.slice(-200);
+    }
+  }
+
+  const webhookResult = await dispatchWebhookIfEnabled(db.settings, entry);
+  if (webhookResult.sent) entry.webhookDelivered = true;
+
+  saveDb(db);
+  return entry;
+}
+
+export async function evaluateScheduledAlerts(db) {
+  const enriched = enrichState(db);
+  const { deadline, members } = enriched;
+  if (!members.length) return [];
+
+  const atRisk = members.filter(
+    (m) => m.alertsEnabled && m.computed.status !== 'safe' && m.computed.remaining > 0
+  );
+  if (!atRisk.length) return [];
+
+  const created = [];
+
+  if (deadline.isWarningWindow) {
+    const dedupeKey = `${deadline.todayKey}:warning`;
+    const names = atRisk.map((m) => m.name);
+    const hrs = Math.floor(Math.max(0, deadline.minutesRemaining) / 60);
+    const mins = Math.max(0, deadline.minutesRemaining) % 60;
+    const timeLeft = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+
+    const entry = await recordAlert(db, {
+      type: 'warning',
+      title: `Deadline in ${timeLeft} — ${atRisk.length} ${atRisk.length === 1 ? 'friend' : 'friends'} behind`,
+      message: `${names.join(', ')} still ${atRisk.length === 1 ? 'needs' : 'need'} to finish today's daily goal before ${deadline.deadlineTime}.`,
+      memberIds: atRisk.map((m) => m.id),
+      memberNames: names,
+      source: 'schedule',
+      dedupeKey,
+    });
+    if (entry) created.push(entry);
+  } else if (deadline.isPastDeadline) {
+    const dedupeKey = `${deadline.todayKey}:missed`;
+    const names = atRisk.map((m) => m.name);
+
+    const entry = await recordAlert(db, {
+      type: 'missed',
+      title: `Daily deadline passed — ${atRisk.length} streak${atRisk.length === 1 ? '' : 's'} at risk`,
+      message: `${names.join(', ')} missed the ${deadline.deadlineTime} target today. Log a quick solve to save the streak!`,
+      memberIds: atRisk.map((m) => m.id),
+      memberNames: names,
+      source: 'schedule',
+      dedupeKey,
+    });
+    if (entry) created.push(entry);
+  }
+
+  return created;
+}

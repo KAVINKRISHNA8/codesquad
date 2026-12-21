@@ -1,0 +1,487 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  LayoutDashboard,
+  BarChart3,
+  Bell,
+  RefreshCw,
+  Terminal,
+  Sparkles,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  Info,
+  X,
+} from 'lucide-react';
+import { api } from './lib/api.js';
+import {
+  getNotificationPermission,
+  requestNotificationPermission,
+  showBrowserNotification,
+} from './lib/notifications.js';
+import DashboardView from './components/DashboardView.jsx';
+import AnalyticsView from './components/AnalyticsView.jsx';
+import AlertsView from './components/AlertsView.jsx';
+import MemberModal from './components/MemberModal.jsx';
+import LogSolveModal from './components/LogSolveModal.jsx';
+
+export default function App() {
+  const [state, setState] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('dashboard'); // 'dashboard' | 'analytics' | 'alerts'
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingIds, setSyncingIds] = useState(new Set());
+  const [tickOffsetSec, setTickOffsetSec] = useState(0);
+  const [notificationPermission, setNotificationPermission] = useState(getNotificationPermission());
+  const [toast, setToast] = useState(null);
+
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState(null);
+  const [logMember, setLogMember] = useState(null);
+
+  const lastSeenAlertIdRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((message, type = 'info') => {
+    setToast({ message, type });
+    clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  const applyNewState = useCallback(
+    (nextState, { checkAlerts = false } = {}) => {
+      setState(nextState);
+      setTickOffsetSec(0);
+      setError('');
+
+      const newestAlert = nextState?.alerts?.[0];
+      if (checkAlerts && newestAlert && lastSeenAlertIdRef.current && newestAlert.id !== lastSeenAlertIdRef.current) {
+        if (nextState.settings?.browserAlertsEnabled !== false && newestAlert.source !== 'demo') {
+          showBrowserNotification(newestAlert.title, newestAlert.message, {
+            playSound: nextState.settings?.soundAlertsEnabled !== false,
+          });
+          showToast(newestAlert.title, newestAlert.type === 'safe' ? 'success' : 'warning');
+        }
+      }
+      if (newestAlert) {
+        lastSeenAlertIdRef.current = newestAlert.id;
+      }
+    },
+    [showToast]
+  );
+
+  // Initial load + periodic refresh every 30s
+  useEffect(() => {
+    let mounted = true;
+    async function load() {
+      try {
+        const data = await api.getState();
+        if (mounted) {
+          applyNewState(data, { checkAlerts: false });
+          setLoading(false);
+        }
+      } catch (err) {
+        if (mounted) {
+          setError(err.message || 'Unable to connect to CodeSquad server');
+          setLoading(false);
+        }
+      }
+    }
+    load();
+
+    const pollId = setInterval(async () => {
+      try {
+        const data = await api.getState();
+        if (mounted) applyNewState(data, { checkAlerts: true });
+      } catch {
+        // silent background poll error
+      }
+    }, 30000);
+
+    return () => {
+      mounted = false;
+      clearInterval(pollId);
+    };
+  }, [applyNewState]);
+
+  // 1-second live countdown ticker
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTickOffsetSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  async function handleSyncAll() {
+    setSyncingAll(true);
+    try {
+      const res = await api.syncAll();
+      applyNewState(res.state, { checkAlerts: true });
+      const liveOk = (res.results || []).filter((r) => r.leetcode?.ok || r.gfg?.ok).length;
+      showToast(`Synced ${res.results?.length || 0} member(s) — ${liveOk} returned live data`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSyncingAll(false);
+    }
+  }
+
+  async function handleSyncMember(id) {
+    setSyncingIds((prev) => new Set(prev).add(id));
+    try {
+      const res = await api.syncMember(id);
+      applyNewState(res.state, { checkAlerts: true });
+      const parts = [];
+      if (res.result?.leetcode) parts.push(res.result.leetcode.ok ? 'LC ✓' : 'LC failed');
+      if (res.result?.gfg) parts.push(res.result.gfg.ok ? 'GFG ✓' : 'GFG unavailable');
+      showToast(`${res.result?.name}: ${parts.join(' · ') || 'Done'}`, res.result?.leetcode?.ok || res.result?.gfg?.ok ? 'success' : 'warning');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSyncingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  async function handleSaveMember(payload) {
+    if (editingMember) {
+      const res = await api.updateMember(editingMember.id, payload);
+      applyNewState(res.state);
+      showToast(`Updated ${payload.name}`, 'success');
+    } else {
+      const res = await api.addMember(payload);
+      applyNewState(res.state);
+      const lcOk = res.syncResult?.leetcode?.ok;
+      const gfgOk = res.syncResult?.gfg?.ok;
+      if (lcOk || gfgOk) {
+        showToast(`Added ${payload.name} & synced live!`, 'success');
+      } else {
+        showToast(`Added ${payload.name} (live sync pending — use + Log if needed)`, 'warning');
+      }
+    }
+  }
+
+  async function handleDeleteMember(member) {
+    if (!window.confirm(`Remove ${member.name} from the squad?`)) return;
+    try {
+      const res = await api.deleteMember(member.id);
+      applyNewState(res.state);
+      showToast(`Removed ${member.name}`, 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleLogSolve(payload) {
+    try {
+      const res = await api.logSolve(payload);
+      applyNewState(res.state, { checkAlerts: true });
+      showToast('Solve logged! Streak & progress updated.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleDeleteLog(id) {
+    try {
+      const res = await api.deleteLog(id);
+      applyNewState(res.state);
+      showToast('Removed manual log', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleNudge(member) {
+    try {
+      const res = await api.triggerAlert({ memberId: member?.id || null });
+      applyNewState(res.state, { checkAlerts: false });
+      if (state?.settings?.browserAlertsEnabled !== false) {
+        showBrowserNotification(res.alert.title, res.alert.message, {
+          playSound: state?.settings?.soundAlertsEnabled !== false,
+        });
+      }
+      showToast(res.alert.title, 'warning');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleTriggerAlert(payload) {
+    try {
+      const res = await api.triggerAlert(payload);
+      applyNewState(res.state, { checkAlerts: false });
+      if (state?.settings?.browserAlertsEnabled !== false) {
+        showBrowserNotification(res.alert.title, res.alert.message, {
+          playSound: state?.settings?.soundAlertsEnabled !== false,
+        });
+      }
+      showToast(res.alert.title, 'warning');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleSaveSettings(payload) {
+    try {
+      const res = await api.updateSettings(payload);
+      applyNewState(res.state);
+      showToast('Alert schedule saved', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleToggleMemberAlert(id, enabled) {
+    try {
+      const res = await api.updateMember(id, { alertsEnabled: enabled });
+      applyNewState(res.state);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleClearAlerts() {
+    try {
+      const res = await api.clearAlerts();
+      applyNewState(res.state);
+      showToast('Alert history cleared', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleEnableNotifications() {
+    const perm = await requestNotificationPermission();
+    setNotificationPermission(perm);
+    if (perm === 'granted') {
+      showBrowserNotification(
+        'CodeSquad Alerts Enabled!',
+        'You will be notified here when any friend is behind on their daily goal.',
+        { playSound: true }
+      );
+      showToast('Browser notifications enabled!', 'success');
+    } else if (perm === 'denied') {
+      showToast('Notifications blocked by browser. In-page alerts & chimes still work.', 'warning');
+    }
+  }
+
+  function handleTestAlert() {
+    const behind = state?.members?.filter((m) => m.computed.status !== 'safe') || [];
+    const msg = behind.length
+      ? `${behind.map((m) => m.name).join(', ')} still need to finish today's problems!`
+      : 'Everyone hit today’s goal — alert system is working great!';
+    const shown = showBrowserNotification('CodeSquad Alert Test', msg, { playSound: true });
+    showToast(shown ? 'Test browser notification & chime sent!' : 'Chime played! Enable browser notifications for system popups.', 'info');
+  }
+
+  async function handleClearDemo() {
+    if (!window.confirm('Remove the sample demo profiles so you can add your real squad?')) return;
+    const res = await api.clearDemo();
+    applyNewState(res.state);
+    showToast('Demo data cleared — add your friends now!', 'success');
+  }
+
+  async function handleRestoreDemo() {
+    const res = await api.restoreDemo();
+    applyNewState(res.state);
+    showToast('Sample demo profiles restored', 'info');
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
+        <div className="flex items-center gap-3 text-sm">
+          <RefreshCw className="h-5 w-5 animate-spin text-emerald-400" />
+          Loading squad progress...
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !state) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
+        <div className="max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center">
+          <AlertTriangle className="mx-auto h-8 w-8 text-rose-400" />
+          <h1 className="mt-3 text-lg font-bold text-white">Couldn't load CodeSquad</h1>
+          <p className="mt-1 text-xs text-slate-400">{error || 'Backend server is not responding.'}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-4 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const riskBadgeCount = state.members.filter((m) => m.computed.status === 'risk' || m.computed.status === 'missed').length;
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/20">
+              <Terminal className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold leading-tight text-white sm:text-base">
+                {state.settings.squadName || 'CodeSquad'}
+              </h1>
+              <p className="text-[11px] leading-tight text-slate-400">LeetCode · GeeksforGeeks · Daily Alerts</p>
+            </div>
+          </div>
+
+          <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+            {[
+              { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
+              { id: 'analytics', label: 'Progress', icon: BarChart3 },
+              { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    active ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-emerald-400' : ''}`} />
+                  <span>{item.label}</span>
+                  {item.badge > 0 && (
+                    <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            onClick={handleSyncAll}
+            disabled={syncingAll}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60 transition"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${syncingAll ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">{syncingAll ? 'Syncing...' : 'Sync All'}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+        {/* Demo Data Notice */}
+        {state.summary.hasDemoData && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2 text-indigo-200">
+              <Sparkles className="h-4 w-4 shrink-0 text-indigo-400" />
+              <span>
+                Showing <strong>sample demo friends</strong> so you can preview the dashboard & alerts. Add your real LeetCode & GeeksforGeeks handles anytime!
+              </span>
+            </div>
+            <button
+              onClick={handleClearDemo}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/30 transition"
+            >
+              <Trash2 className="h-3 w-3" />
+              Clear Demo Data
+            </button>
+          </div>
+        )}
+
+        {!state.summary.hasDemoData && state.members.length === 0 && (
+          <div className="flex justify-end">
+            <button
+              onClick={handleRestoreDemo}
+              className="text-xs text-slate-400 hover:text-emerald-300 underline underline-offset-4"
+            >
+              Load sample demo data to preview
+            </button>
+          </div>
+        )}
+
+        {/* Active View */}
+        {tab === 'dashboard' && (
+          <DashboardView
+            state={state}
+            tickOffsetSec={tickOffsetSec}
+            syncingIds={syncingIds}
+            onSyncMember={handleSyncMember}
+            onNudge={handleNudge}
+            onOpenLog={(m) => setLogMember(m)}
+            onEditMember={(m) => {
+              setEditingMember(m);
+              setMemberModalOpen(true);
+            }}
+            onDeleteMember={handleDeleteMember}
+            onOpenAdd={() => {
+              setEditingMember(null);
+              setMemberModalOpen(true);
+            }}
+            onTestBrowserAlert={handleTestAlert}
+          />
+        )}
+
+        {tab === 'analytics' && <AnalyticsView state={state} onDeleteLog={handleDeleteLog} />}
+
+        {tab === 'alerts' && (
+          <AlertsView
+            state={state}
+            notificationPermission={notificationPermission}
+            onEnableNotifications={handleEnableNotifications}
+            onTestAlert={handleTestAlert}
+            onSaveSettings={handleSaveSettings}
+            onToggleMemberAlert={handleToggleMemberAlert}
+            onTriggerAlert={handleTriggerAlert}
+            onClearAlerts={handleClearAlerts}
+          />
+        )}
+      </main>
+
+      {/* Modals */}
+      <MemberModal
+        open={memberModalOpen}
+        onClose={() => {
+          setMemberModalOpen(false);
+          setEditingMember(null);
+        }}
+        onSave={handleSaveMember}
+        initialMember={editingMember}
+        defaultGoal={state.settings.dailyGoal}
+      />
+
+      <LogSolveModal
+        open={Boolean(logMember)}
+        onClose={() => setLogMember(null)}
+        member={logMember}
+        onLog={handleLogSolve}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-3 text-xs font-medium text-white shadow-2xl backdrop-blur">
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          ) : toast.type === 'warning' || toast.type === 'error' ? (
+            <AlertTriangle className={`h-4 w-4 shrink-0 ${toast.type === 'error' ? 'text-rose-400' : 'text-amber-400'}`} />
+          ) : (
+            <Info className="h-4 w-4 shrink-0 text-sky-400" />
+          )}
+          <span className="flex-1">{toast.message}</span>
+          <button onClick={() => setToast(null)} className="text-slate-400 hover:text-white">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
