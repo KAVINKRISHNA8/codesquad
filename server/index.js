@@ -19,6 +19,9 @@ import {
   getApprovalEmail,
   createAccountRecord,
   createOfficerRequest,
+  issueOfficerCredential,
+  findMatchingIssuedCredential,
+  sanitizeCredentialForAdmin,
   sanitizeOfficerRequestForAdmin,
   resolveOfficerRequestRecord,
   sendOfficerApprovalEmail,
@@ -116,7 +119,129 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ token, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
 });
 
-// Any signed-in User can request the Officer role (triggers email approval to sole Admin)
+// Admin: list issued Officer credentials (masked hints only)
+app.get('/api/auth/officer-credentials', requireRole('admin'), (_req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  res.json({
+    credentials: auth.officerCredentials.map(sanitizeCredentialForAdmin),
+  });
+});
+
+// Admin: issue a new one-time Officer credential (auto or custom code)
+app.post('/api/auth/officer-credentials', requireRole('admin'), (req, res) => {
+  const db = loadDb();
+  const { intendedFor = '', note = '', customCode = '', ttlDays = 7 } = req.body || {};
+  try {
+    const { credential, rawCode } = issueOfficerCredential(db, {
+      issuedBy: req.user.username,
+      intendedFor,
+      note,
+      customCode,
+      ttlDays,
+    });
+    saveDb(db);
+    res.status(201).json({
+      rawCode, // returned ONCE to Admin so they can share it privately
+      credential: sanitizeCredentialForAdmin(credential),
+      credentials: ensureAuthState(db).officerCredentials.map(sanitizeCredentialForAdmin),
+      state: enrichState(db),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Admin: revoke an issued Officer credential
+app.delete('/api/auth/officer-credentials/:id', requireRole('admin'), (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const cred = auth.officerCredentials.find((c) => c.id === req.params.id);
+  if (!cred) return res.status(404).json({ error: 'Credential not found' });
+  if (cred.status === 'issued') {
+    cred.status = 'revoked';
+    cred.resolvedAt = new Date().toISOString();
+  } else {
+    auth.officerCredentials = auth.officerCredentials.filter((c) => c.id !== req.params.id);
+  }
+  saveDb(db);
+  res.json({
+    credentials: auth.officerCredentials.map(sanitizeCredentialForAdmin),
+    state: enrichState(db),
+  });
+});
+
+// Redeem Admin-issued Officer credential -> sends verification email to Admin -> Admin verifies -> appointed!
+app.post('/api/auth/officer-credentials/redeem', async (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const { credentialCode, username, displayName, password, reason = '' } = req.body || {};
+  const cred = findMatchingIssuedCredential(db, credentialCode);
+  if (!cred) {
+    return res.status(403).json({
+      error: 'Invalid, expired, or already-used Officer credential. Ask the Admin (@kavin) for a valid credential.',
+    });
+  }
+
+  let account = req.user ? auth.accounts.find((a) => a.id === req.user.id) : null;
+  let newToken = null;
+  try {
+    if (!account) {
+      account = createAccountRecord(db, {
+        username,
+        displayName: displayName || username,
+        password,
+        role: 'user', // NEVER appointed yet — waits for Admin email verification!
+      });
+      newToken = signSessionToken(db, account);
+    } else if (account.role === 'admin') {
+      return res.status(400).json({ error: 'You are already the sole Admin.' });
+    } else if (account.role === 'officer') {
+      return res.status(400).json({ error: 'You are already an Officer.' });
+    }
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+
+  cred.status = 'awaiting_verification';
+  cred.claimedByAccountId = account.id;
+  cred.claimedByUsername = account.username;
+
+  const request = createOfficerRequest(db, {
+    account,
+    requestedBy: account.username,
+    reason: reason || (cred.intendedFor ? `Redeemed credential issued for ${cred.intendedFor}` : 'Redeemed Admin-issued Officer credential'),
+    credentialId: cred.id,
+    credentialHint: cred.codeHint,
+  });
+
+  const toEmail = getApprovalEmail(db);
+  const siteUrl = getSiteUrl(req);
+  request.emailStatus = await sendOfficerApprovalEmail({
+    toEmail,
+    request,
+    siteUrl,
+    webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+  });
+
+  await recordAlert(db, {
+    type: 'warning',
+    title: `Officer credential submitted: ${account.displayName}`,
+    message: `${account.displayName} (@${account.username}) submitted credential ${cred.codeHint}. Awaiting Admin email verification.`,
+    source: 'credential',
+  });
+
+  saveDb(db);
+  res.status(201).json({
+    ok: true,
+    token: newToken,
+    user: sanitizeAccount(account),
+    emailStatus: request.emailStatus,
+    state: enrichState(db),
+  });
+});
+
+// Request Officer role (now requires a valid Admin-issued Officer credential!)
 app.post('/api/auth/request-officer', requireRole('user'), async (req, res) => {
   const db = loadDb();
   const auth = ensureAuthState(db);
@@ -125,8 +250,25 @@ app.post('/api/auth/request-officer', requireRole('user'), async (req, res) => {
   if (account.role === 'admin') return res.status(400).json({ error: 'You are already the Admin' });
   if (account.role === 'officer') return res.status(400).json({ error: 'You already have the Officer role' });
 
+  const cred = findMatchingIssuedCredential(db, req.body?.credentialCode);
+  if (!cred) {
+    return res.status(403).json({
+      error: 'A valid Officer credential issued by the Admin (@kavin) is required before verification email is sent.',
+    });
+  }
+
+  cred.status = 'awaiting_verification';
+  cred.claimedByAccountId = account.id;
+  cred.claimedByUsername = account.username;
+
   const reason = String(req.body?.reason || '').trim();
-  const request = createOfficerRequest(db, { account, requestedBy: account.username, reason });
+  const request = createOfficerRequest(db, {
+    account,
+    requestedBy: account.username,
+    reason,
+    credentialId: cred.id,
+    credentialHint: cred.codeHint,
+  });
   const toEmail = getApprovalEmail(db);
   const siteUrl = getSiteUrl(req);
   request.emailStatus = await sendOfficerApprovalEmail({
@@ -137,9 +279,9 @@ app.post('/api/auth/request-officer', requireRole('user'), async (req, res) => {
   });
   await recordAlert(db, {
     type: 'warning',
-    title: `Officer approval requested: ${account.displayName}`,
-    message: `${account.displayName} (@${account.username}) requested Officer access. Approval sent to ${toEmail}.`,
-    source: 'approval',
+    title: `Officer credential submitted: ${account.displayName}`,
+    message: `${account.displayName} (@${account.username}) submitted credential ${cred.codeHint}. Verification sent to ${toEmail}.`,
+    source: 'credential',
   });
   saveDb(db);
   res.status(201).json({

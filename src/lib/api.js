@@ -52,6 +52,13 @@ export const api = {
   listOfficerRequests: () => request('/api/auth/officer-requests'),
   resolveOfficerRequest: (id, decision) =>
     request(`/api/auth/officer-requests/${id}/resolve`, { method: 'POST', body: JSON.stringify({ decision }) }),
+  listOfficerCredentials: () => request('/api/auth/officer-credentials'),
+  issueOfficerCredential: (payload) =>
+    request('/api/auth/officer-credentials', { method: 'POST', body: JSON.stringify(payload || {}) }),
+  revokeOfficerCredential: (id) =>
+    request(`/api/auth/officer-credentials/${id}`, { method: 'DELETE' }),
+  redeemOfficerCredential: (payload) =>
+    request('/api/auth/officer-credentials/redeem', { method: 'POST', body: JSON.stringify(payload || {}) }),
   // Squad
   addMember: (payload) => request('/api/members', { method: 'POST', body: JSON.stringify(payload) }),
   updateMember: (id, payload) => request(`/api/members/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),

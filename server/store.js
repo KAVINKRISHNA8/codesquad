@@ -313,6 +313,7 @@ function defaultState() {
       secret: crypto.randomBytes(32).toString('hex'),
       accounts: [],
       officerRequests: [],
+      officerCredentials: [],
     },
   };
 }
@@ -340,6 +341,7 @@ export function loadDb() {
                 secret: parsed.auth.secret || fallback.auth.secret,
                 accounts: Array.isArray(parsed.auth.accounts) ? parsed.auth.accounts : [],
                 officerRequests: Array.isArray(parsed.auth.officerRequests) ? parsed.auth.officerRequests : [],
+                officerCredentials: Array.isArray(parsed.auth.officerCredentials) ? parsed.auth.officerCredentials : [],
               }
             : fallback.auth,
       };

@@ -549,6 +549,10 @@ export default function App() {
             onOpenAuth={() => setAuthModalOpen(true)}
             onLogout={handleLogout}
             onAccountsChanged={(nextState) => applyNewState(nextState)}
+            onSessionCreated={(token, userObj) => {
+              if (token) setAuthToken(token);
+              if (userObj) setCurrentUser(userObj);
+            }}
             showToast={showToast}
           />
         )}

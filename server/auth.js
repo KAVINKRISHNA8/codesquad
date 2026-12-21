@@ -51,6 +51,9 @@ export function ensureAuthState(db) {
   if (!Array.isArray(db.auth.officerRequests)) {
     db.auth.officerRequests = [];
   }
+  if (!Array.isArray(db.auth.officerCredentials)) {
+    db.auth.officerCredentials = [];
+  }
   for (const m of db.members || []) {
     if (!ROLES.includes(m.role)) {
       m.role = 'user';
@@ -168,13 +171,94 @@ export function getAuthMeta(db) {
   const auth = ensureAuthState(db);
   const adminAccount = auth.accounts.find((a) => a.role === 'admin');
   const pendingOfficerCount = auth.officerRequests.filter((r) => r.status === 'pending').length;
+  const activeCredentialCount = auth.officerCredentials.filter(
+    (c) => c.status === 'issued' && new Date(c.expiresAt).getTime() > Date.now()
+  ).length;
   return {
     needsAdminSetup: !adminAccount,
     soleAdminUsername: adminAccount ? adminAccount.username : SOLE_ADMIN_USERNAME,
     accountCount: auth.accounts.length,
     pendingOfficerCount,
+    activeCredentialCount,
     approvalEmail: getApprovalEmail(db),
     emailProviderConfigured: isEmailProviderConfigured(),
+  };
+}
+
+function generateOfficerCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const seg = () =>
+    Array.from(crypto.randomBytes(4))
+      .map((b) => chars[b % chars.length])
+      .join('');
+  return `OFF-${seg()}-${seg()}`;
+}
+
+export function issueOfficerCredential(db, { issuedBy, intendedFor = '', note = '', customCode = '', ttlDays = 7 }) {
+  const auth = ensureAuthState(db);
+  const rawCode = String(customCode || '').trim().toUpperCase() || generateOfficerCode();
+  if (rawCode.length < 6 || rawCode.length > 32) {
+    throw new Error('Credential code must be 6–32 characters');
+  }
+
+  // Ensure code is not duplicated among active/pending credentials
+  for (const existing of auth.officerCredentials) {
+    if (existing.status === 'issued' && verifyPassword(rawCode, existing.codeSalt, existing.codeHash)) {
+      throw new Error('That credential code is already active. Choose another or auto-generate.');
+    }
+  }
+
+  const { salt, hash } = hashPassword(rawCode);
+  const credential = {
+    id: crypto.randomUUID(),
+    codeHint: `${rawCode.slice(0, 4)}••••${rawCode.slice(-3)}`,
+    codeSalt: salt,
+    codeHash: hash,
+    intendedFor: String(intendedFor || '').trim().slice(0, 60),
+    note: String(note || '').trim().slice(0, 200),
+    issuedBy: issuedBy || SOLE_ADMIN_USERNAME,
+    status: 'issued', // 'issued' | 'awaiting_verification' | 'appointed' | 'revoked' | 'rejected'
+    claimedByAccountId: null,
+    claimedByUsername: null,
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + Math.max(1, Number(ttlDays) || 7) * 24 * 60 * 60 * 1000).toISOString(),
+    resolvedAt: null,
+  };
+
+  auth.officerCredentials.unshift(credential);
+  if (auth.officerCredentials.length > 50) {
+    auth.officerCredentials = auth.officerCredentials.slice(0, 50);
+  }
+  return { credential, rawCode };
+}
+
+export function findMatchingIssuedCredential(db, rawCode) {
+  const auth = ensureAuthState(db);
+  const normalized = String(rawCode || '').trim().toUpperCase();
+  if (!normalized) return null;
+  const now = Date.now();
+  return (
+    auth.officerCredentials.find(
+      (c) =>
+        c.status === 'issued' &&
+        new Date(c.expiresAt).getTime() > now &&
+        verifyPassword(normalized, c.codeSalt, c.codeHash)
+    ) || null
+  );
+}
+
+export function sanitizeCredentialForAdmin(c) {
+  return {
+    id: c.id,
+    codeHint: c.codeHint,
+    intendedFor: c.intendedFor,
+    note: c.note,
+    issuedBy: c.issuedBy,
+    status: c.status,
+    claimedByUsername: c.claimedByUsername,
+    createdAt: c.createdAt,
+    expiresAt: c.expiresAt,
+    resolvedAt: c.resolvedAt,
   };
 }
 
@@ -220,9 +304,8 @@ export function createAccountRecord(db, { username, displayName, password, role 
   return account;
 }
 
-export function createOfficerRequest(db, { account, requestedBy = null, reason = '' }) {
+export function createOfficerRequest(db, { account, requestedBy = null, reason = '', credentialId = null, credentialHint = null }) {
   const auth = ensureAuthState(db);
-  // Cancel any older pending request for the same account
   for (const r of auth.officerRequests) {
     if (r.accountId === account.id && r.status === 'pending') {
       r.status = 'superseded';
@@ -238,7 +321,9 @@ export function createOfficerRequest(db, { account, requestedBy = null, reason =
     displayName: account.displayName || account.username,
     requestedBy: requestedBy || account.username,
     reason: String(reason || '').trim().slice(0, 280),
-    status: 'pending', // 'pending' | 'approved' | 'denied' | 'superseded'
+    credentialId: credentialId || null,
+    credentialHint: credentialHint || null,
+    status: 'pending',
     createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
     resolvedAt: null,
@@ -263,6 +348,7 @@ export function sanitizeOfficerRequestForAdmin(r, siteUrl = '') {
     requestedBy: r.requestedBy,
     reason: r.reason,
     status: r.status,
+    credentialHint: r.credentialHint || null,
     createdAt: r.createdAt,
     expiresAt: r.expiresAt,
     resolvedAt: r.resolvedAt,
@@ -302,6 +388,13 @@ export function resolveOfficerRequestRecord(db, request, decision, via = 'dashbo
       if (linked) linked.role = 'officer';
     }
     request.status = 'approved';
+    if (request.credentialId) {
+      const cred = auth.officerCredentials.find((c) => c.id === request.credentialId);
+      if (cred) {
+        cred.status = 'appointed';
+        cred.resolvedAt = new Date().toISOString();
+      }
+    }
   } else {
     account.role = 'user';
     if (account.memberId) {
@@ -309,6 +402,13 @@ export function resolveOfficerRequestRecord(db, request, decision, via = 'dashbo
       if (linked) linked.role = 'user';
     }
     request.status = 'denied';
+    if (request.credentialId) {
+      const cred = auth.officerCredentials.find((c) => c.id === request.credentialId);
+      if (cred) {
+        cred.status = 'rejected';
+        cred.resolvedAt = new Date().toISOString();
+      }
+    }
   }
 
   request.resolvedAt = new Date().toISOString();
@@ -323,20 +423,21 @@ export async function sendOfficerApprovalEmail({ toEmail, request, siteUrl, webh
   const resendApiKey = getEnv('RESEND_API_KEY');
   const fromEmail = getEnv('RESEND_FROM_EMAIL') || 'CodeSquad <onboarding@resend.dev>';
 
-  const subject = `[CodeSquad] Officer Approval Needed: ${request.displayName} (@${request.username})`;
+  const subject = `[CodeSquad] Verify & Appoint Officer: ${request.displayName} (@${request.username})`;
   const html = `
     <div style="font-family:Inter,system-ui,sans-serif;background:#020617;color:#f1f5f9;padding:28px;border-radius:16px;max-width:520px;margin:0 auto;">
-      <h2 style="margin:0 0 8px;color:#38bdf8;">Officer Role Approval Request</h2>
-      <p style="margin:0 0 16px;color:#cbd5e1;font-size:14px;">
-        <strong>${request.displayName}</strong> (<code style="color:#f8fafc;">@${request.username}</code>) requested the <strong>Officer</strong> role on CodeSquad.
+      <h2 style="margin:0 0 8px;color:#38bdf8;">Verify Officer Credential &amp; Appoint</h2>
+      <p style="margin:0 0 14px;color:#cbd5e1;font-size:14px;">
+        <strong>${request.displayName}</strong> (<code style="color:#f8fafc;">@${request.username}</code>) redeemed an Admin-issued Officer credential and is waiting for your verification to be appointed as <strong>Officer</strong>.
       </p>
+      ${request.credentialHint ? `<p style="margin:0 0 12px;font-size:12px;color:#94a3b8;">Credential used: <code style="color:#fbbf24;background:#0f172a;padding:3px 7px;border-radius:6px;">${request.credentialHint}</code></p>` : ''}
       ${request.reason ? `<p style="margin:0 0 18px;padding:10px 12px;background:#0f172a;border-left:3px solid #38bdf8;font-size:13px;color:#e2e8f0;">"${request.reason}"</p>` : ''}
       <div style="margin:22px 0;">
-        <a href="${approveUrl}" style="display:inline-block;background:#10b981;color:#020617;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;margin-right:10px;">Approve Officer</a>
-        <a href="${denyUrl}" style="display:inline-block;background:#e11d48;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;">Deny</a>
+        <a href="${approveUrl}" style="display:inline-block;background:#10b981;color:#020617;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;margin-right:10px;">Verify &amp; Appoint Officer</a>
+        <a href="${denyUrl}" style="display:inline-block;background:#e11d48;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;">Reject</a>
       </div>
       <p style="margin:14px 0 0;color:#64748b;font-size:11px;">
-        Only the sole Admin (${SOLE_ADMIN_USERNAME}) receives this approval link. Expires in 48 hours.
+        Only the sole Admin (${SOLE_ADMIN_USERNAME}) receives this verification link. Once verified, the credential is permanently consumed. Expires in 48 hours.
       </p>
     </div>
   `;

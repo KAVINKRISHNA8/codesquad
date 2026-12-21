@@ -18,20 +18,48 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Ticket,
+  Ban,
 } from 'lucide-react';
 import { ROLE_META, hasRole } from '../lib/roles.js';
 import { api } from '../lib/api.js';
 import { formatRelativeTime } from '../lib/notifications.js';
 
-export default function RolesView({ state, currentUser, onOpenAuth, onLogout, onAccountsChanged, showToast }) {
+export default function RolesView({
+  state,
+  currentUser,
+  onOpenAuth,
+  onLogout,
+  onAccountsChanged,
+  onSessionCreated,
+  showToast,
+}) {
   const { members, authMeta, permissionMatrix = [], settings } = state;
   const isAdmin = hasRole(currentUser?.role, 'admin');
-  const isRegularUser = currentUser?.role === 'user';
+  const isOfficer = currentUser?.role === 'officer';
 
   const [accounts, setAccounts] = useState([]);
   const [officerRequests, setOfficerRequests] = useState([]);
+  const [credentials, setCredentials] = useState([]);
   const [loadingAdminData, setLoadingAdminData] = useState(false);
 
+  // Admin: Issue Officer Credential form
+  const [intendedFor, setIntendedFor] = useState('');
+  const [customCode, setCustomCode] = useState('');
+  const [credNote, setCredNote] = useState('');
+  const [ttlDays, setTtlDays] = useState(7);
+  const [issuingCred, setIssuingCred] = useState(false);
+  const [latestRawCode, setLatestRawCode] = useState(null);
+
+  // Friend / User: Redeem Officer Credential form
+  const [redeemCode, setRedeemCode] = useState('');
+  const [redeemUsername, setRedeemUsername] = useState('');
+  const [redeemDisplayName, setRedeemDisplayName] = useState('');
+  const [redeemPassword, setRedeemPassword] = useState('');
+  const [redeemReason, setRedeemReason] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+
+  // Admin: Create Friend Account
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -39,11 +67,11 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
   const [memberId, setMemberId] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const [approvalEmail, setApprovalEmail] = useState(authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com');
+  // Admin: Approval email config
+  const [approvalEmail, setApprovalEmail] = useState(
+    authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com'
+  );
   const [savingEmail, setSavingEmail] = useState(false);
-
-  const [requestReason, setRequestReason] = useState('');
-  const [requestingOfficer, setRequestingOfficer] = useState(false);
 
   useEffect(() => {
     setApprovalEmail(authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com');
@@ -53,9 +81,14 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
     if (!isAdmin) return;
     setLoadingAdminData(true);
     try {
-      const [accRes, reqRes] = await Promise.all([api.listAccounts(), api.listOfficerRequests()]);
+      const [accRes, reqRes, credRes] = await Promise.all([
+        api.listAccounts(),
+        api.listOfficerRequests(),
+        api.listOfficerCredentials(),
+      ]);
       setAccounts(accRes.accounts || []);
       setOfficerRequests(reqRes.requests || []);
+      setCredentials(credRes.credentials || []);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -67,10 +100,84 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
     if (!isAdmin) {
       setAccounts([]);
       setOfficerRequests([]);
+      setCredentials([]);
       return;
     }
     loadAdminData();
   }, [isAdmin, currentUser?.id, loadAdminData]);
+
+  async function handleIssueCredential(e) {
+    e.preventDefault();
+    setIssuingCred(true);
+    try {
+      const res = await api.issueOfficerCredential({
+        intendedFor: intendedFor.trim(),
+        customCode: customCode.trim(),
+        note: credNote.trim(),
+        ttlDays: Number(ttlDays) || 7,
+      });
+      setCredentials(res.credentials || []);
+      setLatestRawCode({
+        code: res.rawCode,
+        intendedFor: res.credential?.intendedFor || 'Officer candidate',
+      });
+      onAccountsChanged(res.state);
+      setIntendedFor('');
+      setCustomCode('');
+      setCredNote('');
+      showToast('Officer credential issued! Copy and send it privately to your friend.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setIssuingCred(false);
+    }
+  }
+
+  async function handleRevokeCredential(c) {
+    const label = c.status === 'issued' ? 'Revoke' : 'Delete';
+    if (!window.confirm(`${label} credential ${c.codeHint}?`)) return;
+    try {
+      const res = await api.revokeOfficerCredential(c.id);
+      setCredentials(res.credentials || []);
+      onAccountsChanged(res.state);
+      showToast(`Credential ${c.status === 'issued' ? 'revoked' : 'removed'}`, 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleRedeemCredential(e) {
+    e.preventDefault();
+    setRedeeming(true);
+    try {
+      const res = await api.redeemOfficerCredential({
+        credentialCode: redeemCode.trim(),
+        username: redeemUsername.trim(),
+        displayName: redeemDisplayName.trim() || redeemUsername.trim(),
+        password: redeemPassword,
+        reason: redeemReason.trim(),
+      });
+      if (res.token && onSessionCreated) {
+        onSessionCreated(res.token, res.user);
+      }
+      onAccountsChanged(res.state);
+      setRedeemCode('');
+      setRedeemUsername('');
+      setRedeemDisplayName('');
+      setRedeemPassword('');
+      setRedeemReason('');
+      showToast(
+        res.emailStatus?.sent
+          ? `Credential verified! Email sent to Admin (${authMeta?.approvalEmail}) for final appointment.`
+          : 'Credential accepted! Waiting for Admin email verification to appoint you as Officer.',
+        res.emailStatus?.sent ? 'success' : 'warning'
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setRedeeming(false);
+    }
+  }
 
   async function handleCreateAccount(e) {
     e.preventDefault();
@@ -94,8 +201,8 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
       if (res.pendingRequest) {
         showToast(
           res.pendingRequest.emailStatus?.sent
-            ? `Account created as User — approval email sent to ${approvalEmail}!`
-            : `Account created as User — Officer approval pending in queue below.`,
+            ? `Account created as User — verification email sent to ${approvalEmail}!`
+            : `Account created as User — awaiting Admin verification below.`,
           'warning'
         );
       } else {
@@ -117,8 +224,8 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
         await loadAdminData();
         showToast(
           res.pendingRequest.emailStatus?.sent
-            ? `Officer approval email sent to ${approvalEmail}!`
-            : `Officer approval queued — approve by email link or below.`,
+            ? `Verification email sent to ${approvalEmail}!`
+            : `Awaiting Admin verification below before Officer appointment.`,
           'warning'
         );
       } else {
@@ -135,34 +242,15 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
       setAccounts(res.accounts || []);
       setOfficerRequests(res.requests || []);
       onAccountsChanged(res.state);
+      await loadAdminData();
       showToast(
         decision === 'approve'
-          ? `Approved ${reqItem.displayName} as Officer!`
-          : `Denied Officer request for ${reqItem.displayName}`,
+          ? `Verified & appointed ${reqItem.displayName} as Officer!`
+          : `Rejected Officer appointment for ${reqItem.displayName}`,
         decision === 'approve' ? 'success' : 'info'
       );
     } catch (err) {
       showToast(err.message, 'error');
-    }
-  }
-
-  async function handleRequestOfficer(e) {
-    e.preventDefault();
-    setRequestingOfficer(true);
-    try {
-      const res = await api.requestOfficer({ reason: requestReason.trim() });
-      onAccountsChanged(res.state);
-      setRequestReason('');
-      showToast(
-        res.emailStatus?.sent
-          ? `Request sent to Admin (${authMeta?.approvalEmail})!`
-          : 'Officer request submitted — awaiting Admin approval!',
-        res.emailStatus?.sent ? 'success' : 'info'
-      );
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setRequestingOfficer(false);
     }
   }
 
@@ -180,10 +268,10 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
     }
   }
 
-  function copyLink(url) {
-    navigator.clipboard?.writeText(url).then(
-      () => showToast('Approval link copied!', 'success'),
-      () => showToast('Could not copy link', 'error')
+  function copyText(value, label = 'Copied!') {
+    navigator.clipboard?.writeText(value).then(
+      () => showToast(label, 'success'),
+      () => showToast('Could not copy automatically', 'error')
     );
   }
 
@@ -236,7 +324,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
               <p className="mt-0.5 text-xs text-slate-400">
                 {currentUser
                   ? activeMeta.description
-                  : 'Sign in with your Admin, Officer, or User account to unlock your role actions.'}
+                  : 'Sign in with your account, or redeem an Admin-issued Officer credential below.'}
               </p>
             </div>
           </div>
@@ -263,37 +351,230 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
         </div>
       </div>
 
-      {/* User: Request Officer Access */}
-      {isRegularUser && (
+      {/* Friend / User: Redeem Admin-Issued Officer Credential */}
+      {!isAdmin && !isOfficer && (
         <form
-          onSubmit={handleRequestOfficer}
-          className="rounded-2xl border border-sky-500/35 bg-sky-500/5 p-5 space-y-3"
+          onSubmit={handleRedeemCredential}
+          className="rounded-2xl border border-sky-500/35 bg-sky-500/5 p-5 space-y-4"
         >
-          <div className="flex items-center gap-2">
-            <Mail className="h-4 w-4 text-sky-400" />
-            <h3 className="text-sm font-semibold text-white">Request Officer Role</h3>
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+              <Ticket className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">Have an Officer Credential from Admin?</h3>
+              <p className="mt-0.5 text-xs text-slate-300">
+                Enter the one-time credential given by <strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>. Your request will be sent to the Admin's email for final verification before you are appointed as <strong>Officer</strong>.
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-slate-300">
-            Officer promotions require email approval from the sole Admin (<strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>).
-          </p>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              value={requestReason}
-              onChange={(e) => setRequestReason(e.target.value)}
-              placeholder="Optional note (e.g. I'll help send daily reminders)"
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={requestingOfficer}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-60 transition"
-            >
-              {requestingOfficer ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              Request Approval
-            </button>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-sky-300">Officer Credential Code</label>
+              <input
+                type="text"
+                value={redeemCode}
+                onChange={(e) => setRedeemCode(e.target.value.toUpperCase())}
+                placeholder="e.g. OFF-8F3K-9M2Q"
+                required
+                className="w-full rounded-lg border border-sky-500/40 bg-slate-950 px-3 py-2 text-sm font-mono uppercase tracking-wider text-amber-300 placeholder:text-slate-600 focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">Note for Admin (optional)</label>
+              <input
+                type="text"
+                value={redeemReason}
+                onChange={(e) => setRedeemReason(e.target.value)}
+                placeholder="e.g. Ready to help manage daily reminders"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+              />
+            </div>
           </div>
+
+          {!currentUser && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Choose Username</label>
+                <input
+                  type="text"
+                  value={redeemUsername}
+                  onChange={(e) => setRedeemUsername(e.target.value)}
+                  placeholder="e.g. arjun"
+                  required
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Your Name</label>
+                <input
+                  type="text"
+                  value={redeemDisplayName}
+                  onChange={(e) => setRedeemDisplayName(e.target.value)}
+                  placeholder="e.g. Arjun Nair"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Set Password</label>
+                <input
+                  type="password"
+                  value={redeemPassword}
+                  onChange={(e) => setRedeemPassword(e.target.value)}
+                  placeholder="min 4 chars"
+                  required
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={redeeming}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-60 transition"
+          >
+            {redeeming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+            Submit Credential for Admin Email Verification
+          </button>
         </form>
+      )}
+
+      {/* Admin: Issue One-Time Officer Credentials */}
+      {isAdmin && (
+        <div className="rounded-2xl border border-sky-500/35 bg-slate-900/75 p-5 space-y-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Ticket className="h-4 w-4 text-sky-400" />
+              <h3 className="text-base font-semibold text-white">Issue Officer Credential (Admin Only)</h3>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Generate a one-time Officer credential and send it privately to your chosen friend. When they submit it, you get a verification email — only after you verify are they appointed as <strong>Officer</strong>.
+            </p>
+          </div>
+
+          {latestRawCode && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/45 bg-emerald-500/10 p-3.5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+                  Save &amp; Send Privately Now (Shown Once) — For {latestRawCode.intendedFor}
+                </p>
+                <p className="mt-1 font-mono text-lg font-bold tracking-widest text-white">{latestRawCode.code}</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => copyText(latestRawCode.code, 'Officer credential copied!')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Code
+                </button>
+                <button
+                  onClick={() => setLatestRawCode(null)}
+                  className="rounded-lg border border-slate-600 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800 transition"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleIssueCredential} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">For Friend (Name/Handle)</label>
+              <input
+                type="text"
+                value={intendedFor}
+                onChange={(e) => setIntendedFor(e.target.value)}
+                placeholder="e.g. Arjun"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">Custom Code (optional)</label>
+              <input
+                type="text"
+                value={customCode}
+                onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
+                placeholder="Auto: OFF-XXXX-XXXX"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono uppercase text-white focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">Expires In</label>
+              <select
+                value={ttlDays}
+                onChange={(e) => setTtlDays(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+              >
+                <option value={1}>1 day</option>
+                <option value={3}>3 days</option>
+                <option value={7}>7 days</option>
+                <option value={30}>30 days</option>
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <button
+                type="submit"
+                disabled={issuingCred}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-60 transition"
+              >
+                {issuingCred ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                Issue Credential
+              </button>
+            </div>
+          </form>
+
+          {credentials.length > 0 && (
+            <div className="space-y-2 pt-1">
+              {credentials.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="font-mono text-amber-300">{c.codeHint}</code>
+                    {c.intendedFor && <span className="font-semibold text-slate-200">{c.intendedFor}</span>}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        c.status === 'issued'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : c.status === 'awaiting_verification'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : c.status === 'appointed'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-rose-500/20 text-rose-300'
+                      }`}
+                    >
+                      {c.status.replace('_', ' ')}
+                    </span>
+                    {c.claimedByUsername && (
+                      <span className="text-[11px] text-slate-400">by @{c.claimedByUsername}</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-slate-500">
+                      exp {c.expiresAt.slice(0, 10)}
+                    </span>
+                    <button
+                      onClick={() => handleRevokeCredential(c)}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 transition"
+                      title={c.status === 'issued' ? 'Revoke credential' : 'Remove entry'}
+                    >
+                      {c.status === 'issued' ? <Ban className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* Admin: Email Approval Inbox & Config */}
@@ -304,7 +585,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
               <div className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-amber-400" />
                 <h3 className="text-base font-semibold text-white">
-                  Officer Email Approvals{' '}
+                  Email Verification Queue{' '}
                   {pendingRequests.length > 0 && (
                     <span className="ml-1 rounded-full bg-amber-500 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-950">
                       {pendingRequests.length} pending
@@ -313,7 +594,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                 </h3>
               </div>
               <p className="mt-0.5 text-xs text-slate-400">
-                Every Officer promotion requires your one-click email approval (or approval right here).
+                Verify submitted Officer credentials via your email link or right here before appointing them.
               </p>
             </div>
 
@@ -338,13 +619,13 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
           {!authMeta?.emailProviderConfigured && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-200">
               <strong>Inbox email setup (1 step):</strong> Add <code className="font-mono text-amber-100">RESEND_API_KEY</code> in{' '}
-              <strong>Netlify → Environment variables</strong> (free 3,000 emails/mo at resend.com) to automatically email Approve/Deny buttons to{' '}
-              <strong>{approvalEmail}</strong>. Until then, requests queue safely below with copyable one-click Approve/Deny links.
+              <strong>Netlify → Environment variables</strong> (free at resend.com) to automatically deliver verification emails to{' '}
+              <strong>{approvalEmail}</strong>. Until then, requests queue safely below with copyable Approve/Reject links.
             </div>
           )}
 
           {officerRequests.length === 0 ? (
-            <p className="py-3 text-center text-xs text-slate-500">No Officer approval requests yet.</p>
+            <p className="py-3 text-center text-xs text-slate-500">No Officer verifications waiting right now.</p>
           ) : (
             <div className="space-y-2.5">
               {officerRequests.slice(0, 12).map((r) => (
@@ -360,6 +641,11 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-white">{r.displayName}</span>
                       <span className="font-mono text-[11px] text-slate-400">@{r.username}</span>
+                      {r.credentialHint && (
+                        <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                          {r.credentialHint}
+                        </code>
+                      )}
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                           r.status === 'pending'
@@ -386,19 +672,19 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Approve
+                        Verify &amp; Appoint
                       </button>
                       <button
                         onClick={() => handleResolveRequest(r, 'deny')}
                         className="inline-flex items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition"
                       >
                         <XCircle className="h-3.5 w-3.5" />
-                        Deny
+                        Reject
                       </button>
                       <button
-                        onClick={() => copyLink(r.approveUrl)}
+                        onClick={() => copyText(r.approveUrl, 'Verification email link copied!')}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800 transition"
-                        title="Copy email approval link"
+                        title="Copy email verification link"
                       >
                         <Copy className="h-3 w-3" />
                         Link
@@ -438,7 +724,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
       </div>
 
       {/* Admin-only Account Management */}
-      {isAdmin ? (
+      {isAdmin && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
           <form
             onSubmit={handleCreateAccount}
@@ -493,7 +779,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
                 >
                   <option value="user">User</option>
-                  <option value="officer">Officer (email approval)</option>
+                  <option value="officer">Officer (email verify)</option>
                 </select>
               </div>
             </div>
@@ -525,11 +811,10 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 transition"
             >
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-              {role === 'officer' ? 'Create & Send Approval Mail' : 'Create Account'}
+              {role === 'officer' ? 'Create & Send Verification Mail' : 'Create Account'}
             </button>
           </form>
 
-          {/* Accounts Table */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 lg:col-span-3">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -578,7 +863,7 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                           className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-white focus:border-purple-500 focus:outline-none"
                         >
                           <option value="user">User</option>
-                          <option value="officer">Officer (email approval)</option>
+                          <option value="officer">Officer (email verify)</option>
                         </select>
                       )}
 
@@ -619,10 +904,6 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
               })}
             </div>
           </div>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
-          Account & role approval management is restricted to the sole Admin (<strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>).
         </div>
       )}
 
