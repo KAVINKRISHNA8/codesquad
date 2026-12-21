@@ -659,6 +659,59 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
                       </div>
                     </div>
                   )}
+
+                  {/* Users present in this Batch */}
+                  <div className="space-y-2 border-t border-slate-800/80 pt-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      Users in this batch ({b.memberIds?.length || 0})
+                    </p>
+                    {!b.memberIds || b.memberIds.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">
+                        No users in this batch yet.{isOfficer ? ' Click Edit or Invite to add members.' : ''}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {b.memberIds.map((mid) => {
+                          const m = memberMap.get(mid);
+                          if (!m) return null;
+                          const isSafe = m.computed?.status === 'safe';
+                          const progressLabel =
+                            m.computed?.tasksTotalCount > 0
+                              ? `${m.computed.tasksCompletedCount}/${m.computed.tasksTotalCount}`
+                              : `${m.computed?.todayTotal || 0}/${m.computed?.goal || 1}`;
+                          return (
+                            <span
+                              key={mid}
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] ${
+                                isSafe
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                                  : 'border-slate-700/80 bg-slate-950 text-slate-200'
+                              }`}
+                              title={m.leetcodeUsername ? `LC: ${m.leetcodeUsername}` : 'No LeetCode linked'}
+                            >
+                              <span
+                                className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-bold text-slate-950"
+                                style={{ backgroundColor: m.color || '#10b981' }}
+                              >
+                                {initials(m.name)}
+                              </span>
+                              <span className="font-medium">{m.name}</span>
+                              {m.leetcodeUsername && (
+                                <span className="font-mono text-[10px] text-amber-400/90">@{m.leetcodeUsername}</span>
+                              )}
+                              <span
+                                className={`rounded px-1 font-mono text-[10px] font-semibold ${
+                                  isSafe ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {progressLabel}
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
