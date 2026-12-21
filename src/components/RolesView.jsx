@@ -250,10 +250,12 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                 >
                   <option value="user">User</option>
                   <option value="officer">Officer</option>
-                  <option value="admin">Admin</option>
                 </select>
               </div>
             </div>
+            <p className="text-[11px] text-purple-300/90">
+              Admin is locked exclusively to <strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>.
+            </p>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
@@ -320,15 +322,21 @@ export default function RolesView({ state, currentUser, onOpenAuth, onLogout, on
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <select
-                        value={acc.role}
-                        onChange={(e) => handleUpdateAccount(acc.id, { role: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-white focus:border-purple-500 focus:outline-none"
-                      >
-                        <option value="user">User</option>
-                        <option value="officer">Officer</option>
-                        <option value="admin">Admin</option>
-                      </select>
+                      {acc.role === 'admin' ? (
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-purple-500/45 bg-purple-500/15 px-2.5 py-1 text-[11px] font-bold text-purple-300">
+                          <ShieldCheck className="h-3 w-3" />
+                          Sole Admin
+                        </span>
+                      ) : (
+                        <select
+                          value={acc.role}
+                          onChange={(e) => handleUpdateAccount(acc.id, { role: e.target.value })}
+                          className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-white focus:border-purple-500 focus:outline-none"
+                        >
+                          <option value="user">User</option>
+                          <option value="officer">Officer</option>
+                        </select>
+                      )}
 
                       <select
                         value={acc.memberId || ''}

@@ -157,9 +157,11 @@ app.patch('/api/auth/accounts/:id', requireRole('admin'), (req, res) => {
   const { displayName, role, memberId, password } = req.body || {};
   if (role !== undefined) {
     const nextRole = normalizeRole(role);
-    const otherAdmins = auth.accounts.filter((a) => a.id !== account.id && a.role === 'admin');
-    if (account.role === 'admin' && nextRole !== 'admin' && otherAdmins.length === 0) {
-      return res.status(400).json({ error: 'Cannot demote the last remaining Admin account' });
+    if (nextRole === 'admin' && account.role !== 'admin') {
+      return res.status(403).json({ error: 'Only the sole owner (@kavin) can hold the Admin role' });
+    }
+    if (account.role === 'admin' && nextRole !== 'admin') {
+      return res.status(400).json({ error: 'The sole Admin account cannot be demoted' });
     }
     account.role = nextRole;
   }

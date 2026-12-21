@@ -216,9 +216,11 @@ export default async (req, context) => {
       const body = await parseBody(req);
       if (body.role !== undefined) {
         const nextRole = normalizeRole(body.role);
-        const otherAdmins = auth.accounts.filter((a) => a.id !== account.id && a.role === 'admin');
-        if (account.role === 'admin' && nextRole !== 'admin' && otherAdmins.length === 0) {
-          return Response.json({ error: 'Cannot demote the last remaining Admin account' }, { status: 400 });
+        if (nextRole === 'admin' && account.role !== 'admin') {
+          return Response.json({ error: 'Only the sole owner (@kavin) can hold the Admin role' }, { status: 403 });
+        }
+        if (account.role === 'admin' && nextRole !== 'admin') {
+          return Response.json({ error: 'The sole Admin account cannot be demoted' }, { status: 400 });
         }
         account.role = nextRole;
       }

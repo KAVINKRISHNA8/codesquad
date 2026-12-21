@@ -123,7 +123,7 @@ export default function MemberModal({ open, onClose, onSave, initialMember = nul
               >
                 <option value="user">User — View & log own solves</option>
                 <option value="officer">Officer — Add/edit friends & send alerts</option>
-                <option value="admin">Admin — Full squad & role control</option>
+                <option value="admin">Admin — Sole owner badge (you)</option>
               </select>
             </div>
           )}

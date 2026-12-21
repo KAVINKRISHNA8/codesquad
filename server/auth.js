@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 export const ROLES = ['user', 'officer', 'admin'];
+export const SOLE_ADMIN_USERNAME = 'kavin';
 
 export const ROLE_RANK = {
   user: 1,
@@ -132,9 +133,10 @@ export function sanitizeAccount(account) {
 
 export function getAuthMeta(db) {
   const auth = ensureAuthState(db);
-  const hasAdmin = auth.accounts.some((a) => a.role === 'admin');
+  const adminAccount = auth.accounts.find((a) => a.role === 'admin');
   return {
-    needsAdminSetup: !hasAdmin,
+    needsAdminSetup: !adminAccount,
+    soleAdminUsername: adminAccount ? adminAccount.username : SOLE_ADMIN_USERNAME,
     accountCount: auth.accounts.length,
   };
 }
@@ -152,12 +154,21 @@ export function createAccountRecord(db, { username, displayName, password, role 
     throw new Error(`Username "${cleanUsername}" is already taken`);
   }
 
+  const requestedRole = normalizeRole(role);
+  const existingAdmin = auth.accounts.find((a) => a.role === 'admin');
+  if (requestedRole === 'admin' && existingAdmin) {
+    throw new Error(`Only "${existingAdmin.username}" can hold the Admin role. Choose Officer or User.`);
+  }
+  if (requestedRole === 'admin' && !existingAdmin && cleanUsername !== SOLE_ADMIN_USERNAME) {
+    throw new Error(`Only "${SOLE_ADMIN_USERNAME}" can claim the sole Admin role.`);
+  }
+
   const { salt, hash } = hashPassword(password);
   const account = {
     id: crypto.randomUUID(),
     username: cleanUsername,
     displayName: String(displayName || cleanUsername).trim().slice(0, 48),
-    role: normalizeRole(role),
+    role: requestedRole,
     memberId: memberId || null,
     passwordSalt: salt,
     passwordHash: hash,
