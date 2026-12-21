@@ -555,6 +555,7 @@ export const PERMISSION_MATRIX = [
   { capability: 'Log solves for own linked profile', user: true, officer: true, admin: true },
   { capability: 'Create & manage own Groups', user: true, officer: true, admin: true },
   { capability: 'Create & manage Batches (with multiple Groups)', user: false, officer: true, admin: true },
+  { capability: 'Generate shareable invite links for new members', user: false, officer: true, admin: true },
   { capability: 'Request Officer role (requires Admin email approval)', user: true, officer: false, admin: false },
   { capability: 'Log/delete solves for any friend', user: false, officer: true, admin: true },
   { capability: 'Add & edit squad members', user: false, officer: true, admin: true },

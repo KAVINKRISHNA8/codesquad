@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Layers,
   Users,
@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   Flame,
   Trophy,
+  Link2,
+  Copy,
+  Ban,
 } from 'lucide-react';
 import { hasRole } from '../lib/roles.js';
 import { initials } from '../lib/notifications.js';
@@ -226,8 +229,90 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
   const isUser = hasRole(currentUser?.role, 'user');
 
   const [modal, setModal] = useState(null); // { type: 'batch' | 'group', initial: obj | null }
+  const [invites, setInvites] = useState([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [invLabel, setInvLabel] = useState('');
+  const [invBatchId, setInvBatchId] = useState('');
+  const [invGroupId, setInvGroupId] = useState('');
+  const [invMaxUses, setInvMaxUses] = useState('');
+  const [invTtlDays, setInvTtlDays] = useState(7);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [latestInviteUrl, setLatestInviteUrl] = useState('');
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
+
+  const loadInvites = useCallback(async () => {
+    if (!isOfficer) {
+      setInvites([]);
+      return;
+    }
+    setLoadingInvites(true);
+    try {
+      const res = await api.listInvites();
+      setInvites(res.invites || []);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoadingInvites(false);
+    }
+  }, [isOfficer, showToast]);
+
+  useEffect(() => {
+    loadInvites();
+  }, [loadInvites, currentUser?.id]);
+
+  function copyInvite(url) {
+    navigator.clipboard?.writeText(url).then(
+      () => showToast('Invite link copied! Share it with new friends.', 'success'),
+      () => showToast('Could not copy automatically — copy from the box.', 'warning')
+    );
+  }
+
+  async function handleQuickInvite({ label, batchId = null, groupId = null }) {
+    try {
+      const res = await api.createInvite({ label, batchId, groupId, ttlDays: 7 });
+      setLatestInviteUrl(res.invite.url);
+      await loadInvites();
+      copyInvite(res.invite.url);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleCreateInvite(e) {
+    e.preventDefault();
+    setCreatingInvite(true);
+    try {
+      const res = await api.createInvite({
+        label: invLabel.trim() || 'Squad Invite Link',
+        batchId: invBatchId || null,
+        groupId: invGroupId || null,
+        maxUses: invMaxUses === '' ? null : Number(invMaxUses),
+        ttlDays: Number(invTtlDays) || 7,
+      });
+      setLatestInviteUrl(res.invite.url);
+      setInvLabel('');
+      setInvBatchId('');
+      setInvGroupId('');
+      setInvMaxUses('');
+      await loadInvites();
+      copyInvite(res.invite.url);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
+
+  async function handleRevokeInvite(inv) {
+    try {
+      await api.revokeInvite(inv.id);
+      await loadInvites();
+      showToast(inv.status === 'active' ? 'Invite link revoked' : 'Invite link removed', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
 
   async function handleSave(payload) {
     if (!modal) return;
@@ -319,6 +404,161 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
         </div>
       </div>
 
+      {/* Shareable Invite Links (Officer & Admin only) */}
+      {isOfficer && (
+        <section className="rounded-2xl border border-emerald-500/30 bg-slate-900/75 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Link2 className="h-4 w-4 text-emerald-400" />
+                <h3 className="text-base font-semibold text-white">Shareable Invite Links</h3>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Send a link to new friends so they can join automatically as <strong>User</strong> — optionally straight into a Batch or Group.
+              </p>
+            </div>
+            {loadingInvites && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+          </div>
+
+          {latestInviteUrl && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-3.5 py-2.5">
+              <code className="truncate font-mono text-xs text-emerald-200">{latestInviteUrl}</code>
+              <div className="flex shrink-0 gap-1.5">
+                <button
+                  onClick={() => copyInvite(latestInviteUrl)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-400 transition"
+                >
+                  <Copy className="h-3 w-3" />
+                  Copy Link
+                </button>
+                <button
+                  onClick={() => setLatestInviteUrl('')}
+                  className="rounded-lg border border-slate-600 px-2 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800 transition"
+                >
+                  Hide
+                </button>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleCreateInvite} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <input
+              type="text"
+              value={invLabel}
+              onChange={(e) => setInvLabel(e.target.value)}
+              placeholder="Label (e.g. Placement Batch A)"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            />
+            <select
+              value={invBatchId}
+              onChange={(e) => setInvBatchId(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="">Any / No Batch</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  Batch: {b.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={invGroupId}
+              onChange={(e) => setInvGroupId(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="">Any / No Group</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  Group: {g.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min="1"
+                max="500"
+                value={invMaxUses}
+                onChange={(e) => setInvMaxUses(e.target.value)}
+                placeholder="Max uses (∞)"
+                className="w-1/2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none"
+              />
+              <select
+                value={invTtlDays}
+                onChange={(e) => setInvTtlDays(Number(e.target.value))}
+                className="w-1/2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+              >
+                <option value={1}>1d</option>
+                <option value={7}>7d</option>
+                <option value={30}>30d</option>
+                <option value={90}>90d</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={creatingInvite}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 transition"
+            >
+              {creatingInvite ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+              Create Invite Link
+            </button>
+          </form>
+
+          {invites.length > 0 && (
+            <div className="space-y-2 pt-1">
+              {invites.slice(0, 10).map((inv) => (
+                <div
+                  key={inv.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="font-semibold text-white">{inv.label}</span>
+                    {inv.batchName && (
+                      <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] text-indigo-300">
+                        {inv.batchName}
+                      </span>
+                    )}
+                    {inv.groupName && (
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                        {inv.groupName}
+                      </span>
+                    )}
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {inv.usesCount}{inv.maxUses ? `/${inv.maxUses}` : ''} joined · exp {inv.expiresAt.slice(0, 10)}
+                    </span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                        inv.status === 'active' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                      }`}
+                    >
+                      {inv.status}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {inv.status === 'active' && (
+                      <button
+                        onClick={() => copyInvite(inv.url)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-slate-800 transition"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleRevokeInvite(inv)}
+                      className="rounded-lg border border-slate-700 p-1 text-slate-400 hover:border-rose-500/50 hover:text-rose-300 transition"
+                      title={inv.status === 'active' ? 'Revoke link' : 'Delete link'}
+                    >
+                      {inv.status === 'active' ? <Ban className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Batches Section */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
@@ -360,6 +600,14 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
 
                     {isOfficer && (
                       <div className="flex shrink-0 gap-1.5">
+                        <button
+                          onClick={() => handleQuickInvite({ label: `Join ${b.name}`, batchId: b.id })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+                          title="Generate & copy invite link for this batch"
+                        >
+                          <Link2 className="h-3 w-3" />
+                          Invite
+                        </button>
                         <button
                           onClick={() => setModal({ type: 'batch', initial: b })}
                           className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:bg-slate-800 transition"
@@ -463,6 +711,22 @@ export default function BatchesView({ state, currentUser, onStateChanged, onOpen
 
                     {canEdit && (
                       <div className="flex shrink-0 gap-1.5">
+                        {isOfficer && (
+                          <button
+                            onClick={() =>
+                              handleQuickInvite({
+                                label: `Join ${g.name}`,
+                                batchId: g.batchId || null,
+                                groupId: g.id,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+                            title="Generate & copy invite link for this group"
+                          >
+                            <Link2 className="h-3 w-3" />
+                            Invite
+                          </button>
+                        )}
                         <button
                           onClick={() => setModal({ type: 'group', initial: g })}
                           className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:bg-slate-800 transition"

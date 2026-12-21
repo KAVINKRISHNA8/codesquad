@@ -751,6 +751,186 @@ app.delete('/api/groups/:id', requireRole('user'), (req, res) => {
   res.json({ state: enrichState(db) });
 });
 
+// ───────── SHAREABLE INVITE LINKS (Created by Officer/Admin; anyone can join as User) ─────────
+
+function buildInviteUrl(req, code) {
+  return `${getSiteUrl(req)}/?invite=${encodeURIComponent(code)}`;
+}
+
+function validateInvite(invite) {
+  if (!invite) return { ok: false, status: 404, error: 'Invite link not found' };
+  if (invite.status !== 'active') return { ok: false, status: 410, error: 'This invite link has been revoked' };
+  if (invite.expiresAt && new Date(invite.expiresAt).getTime() < Date.now()) {
+    return { ok: false, status: 410, error: 'This invite link has expired' };
+  }
+  if (invite.maxUses && invite.usesCount >= invite.maxUses) {
+    return { ok: false, status: 410, error: 'This invite link has reached its maximum uses' };
+  }
+  return { ok: true };
+}
+
+app.get('/api/invites', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.invites)) db.invites = [];
+  const list = db.invites
+    .filter((inv) => req.user.role === 'admin' || inv.createdByAccountId === req.user.id)
+    .map((inv) => ({
+      ...inv,
+      url: buildInviteUrl(req, inv.code),
+      batchName: (db.batches || []).find((b) => b.id === inv.batchId)?.name || null,
+      groupName: (db.groups || []).find((g) => g.id === inv.groupId)?.name || null,
+    }));
+  res.json({ invites: list });
+});
+
+app.post('/api/invites', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.invites)) db.invites = [];
+  const { label = '', batchId = null, groupId = null, maxUses = null, ttlDays = 7 } = req.body || {};
+
+  const safeBatchId = batchId && (db.batches || []).some((b) => b.id === batchId) ? batchId : null;
+  const safeGroupId = groupId && (db.groups || []).some((g) => g.id === groupId) ? groupId : null;
+  const code = crypto.randomBytes(5).toString('hex').toUpperCase();
+
+  const invite = {
+    id: crypto.randomUUID(),
+    code,
+    label: String(label || '').trim().slice(0, 64) || 'Squad Invite Link',
+    batchId: safeBatchId,
+    groupId: safeGroupId,
+    maxUses: maxUses && Number(maxUses) > 0 ? Math.min(500, Number(maxUses)) : null,
+    usesCount: 0,
+    expiresAt: new Date(Date.now() + Math.max(1, Math.min(90, Number(ttlDays) || 7)) * 24 * 60 * 60 * 1000).toISOString(),
+    status: 'active',
+    createdByAccountId: req.user.id,
+    createdByUsername: req.user.username,
+    createdAt: new Date().toISOString(),
+  };
+
+  db.invites.unshift(invite);
+  if (db.invites.length > 50) db.invites = db.invites.slice(0, 50);
+  saveDb(db);
+
+  res.status(201).json({
+    invite: {
+      ...invite,
+      url: buildInviteUrl(req, invite.code),
+      batchName: (db.batches || []).find((b) => b.id === invite.batchId)?.name || null,
+      groupName: (db.groups || []).find((g) => g.id === invite.groupId)?.name || null,
+    },
+  });
+});
+
+app.delete('/api/invites/:id', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.invites)) db.invites = [];
+  const inv = db.invites.find((i) => i.id === req.params.id);
+  if (!inv) return res.status(404).json({ error: 'Invite link not found' });
+  if (req.user.role !== 'admin' && inv.createdByAccountId !== req.user.id) {
+    return res.status(403).json({ error: 'You can only revoke invite links you created' });
+  }
+  if (inv.status === 'active') {
+    inv.status = 'revoked';
+  } else {
+    db.invites = db.invites.filter((i) => i.id !== req.params.id);
+  }
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.get('/api/invites/:code/preview', (req, res) => {
+  const db = loadDb();
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const inv = (db.invites || []).find((i) => i.code === code);
+  const check = validateInvite(inv);
+  if (!check.ok) return res.status(check.status).json({ valid: false, error: check.error });
+
+  res.json({
+    valid: true,
+    code: inv.code,
+    label: inv.label,
+    invitedBy: inv.createdByUsername,
+    batchName: (db.batches || []).find((b) => b.id === inv.batchId)?.name || null,
+    groupName: (db.groups || []).find((g) => g.id === inv.groupId)?.name || null,
+    squadName: db.settings.squadName || 'CodeSquad',
+    expiresAt: inv.expiresAt,
+  });
+});
+
+app.post('/api/invites/:code/accept', async (req, res) => {
+  const db = loadDb();
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const inv = (db.invites || []).find((i) => i.code === code);
+  const check = validateInvite(inv);
+  if (!check.ok) return res.status(check.status).json({ error: check.error });
+
+  const { username, displayName, password, leetcodeUsername = '', gfgUsername = '' } = req.body || {};
+  const cleanName = String(displayName || username || '').trim();
+  const lc = String(leetcodeUsername || '').trim();
+  const gfg = String(gfgUsername || '').trim();
+
+  try {
+    const member = createEmptyMember({
+      name: cleanName,
+      role: 'user',
+      leetcodeUsername: lc,
+      gfgUsername: gfg,
+      color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
+    });
+    const account = createAccountRecord(db, {
+      username,
+      displayName: cleanName,
+      password,
+      role: 'user', // HARDCODED: invites only join as User
+      memberId: member.id,
+    });
+
+    db.members.push(member);
+    if (inv.batchId) {
+      const batch = (db.batches || []).find((b) => b.id === inv.batchId);
+      if (batch) {
+        if (!Array.isArray(batch.memberIds)) batch.memberIds = [];
+        if (!batch.memberIds.includes(member.id)) batch.memberIds.push(member.id);
+      }
+    }
+    if (inv.groupId) {
+      const group = (db.groups || []).find((g) => g.id === inv.groupId);
+      if (group) {
+        if (!Array.isArray(group.memberIds)) group.memberIds = [];
+        if (!group.memberIds.includes(member.id)) group.memberIds.push(member.id);
+      }
+    }
+    inv.usesCount = (inv.usesCount || 0) + 1;
+
+    if (lc || gfg) {
+      try {
+        await syncMemberLive(member, db.settings.timezone);
+      } catch (err) {
+        console.error('[invite] Initial sync failed:', err.message);
+      }
+    }
+
+    await recordAlert(db, {
+      type: 'safe',
+      title: `${cleanName} joined via invite link!`,
+      message: `${cleanName} (@${account.username}) accepted @${inv.createdByUsername}'s invite${inv.label ? ` (${inv.label})` : ''}.`,
+      memberIds: [member.id],
+      memberNames: [cleanName],
+      source: 'invite',
+    });
+
+    saveDb(db);
+    const token = signSessionToken(db, account);
+    res.status(201).json({
+      token,
+      user: sanitizeAccount(account),
+      state: enrichState(db),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/members/:id/sync', async (req, res) => {
   const db = loadDb();
   const member = db.members.find((m) => m.id === req.params.id);

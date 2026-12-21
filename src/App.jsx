@@ -31,6 +31,7 @@ import RolesView from './components/RolesView.jsx';
 import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
+import InviteJoinModal from './components/InviteJoinModal.jsx';
 
 export default function App() {
   const [state, setState] = useState(null);
@@ -49,6 +50,8 @@ export default function App() {
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   const [logMember, setLogMember] = useState(null);
+  const [activeInvite, setActiveInvite] = useState(null);
+  const [inviteError, setInviteError] = useState('');
 
   const lastSeenAlertIdRef = useRef(null);
   const toastTimerRef = useRef(null);
@@ -110,11 +113,50 @@ export default function App() {
       }
     }, 30000);
 
+    // Check URL for shareable ?invite=CODE
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = params.get('invite');
+    if (inviteCode) {
+      api
+        .previewInvite(inviteCode)
+        .then((res) => {
+          if (mounted) {
+            setActiveInvite(res);
+            setInviteError('');
+          }
+        })
+        .catch((err) => {
+          if (mounted) {
+            setActiveInvite(null);
+            setInviteError(err.message || 'This invite link is invalid or expired.');
+          }
+        });
+    }
+
     return () => {
       mounted = false;
       clearInterval(pollId);
     };
   }, [applyNewState]);
+
+  function clearInviteParam() {
+    setActiveInvite(null);
+    setInviteError('');
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('invite')) {
+      url.searchParams.delete('invite');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }
+
+  async function handleAcceptInvite(code, payload) {
+    const res = await api.acceptInvite(code, payload);
+    setAuthToken(res.token);
+    setCurrentUser(res.user);
+    applyNewState(res.state);
+    showToast(`Welcome ${res.user.displayName}! You joined via invite link.`, 'success');
+    clearInviteParam();
+  }
 
   // 1-second live countdown ticker
   useEffect(() => {
@@ -650,6 +692,13 @@ export default function App() {
         onClose={() => setLogMember(null)}
         member={logMember}
         onLog={handleLogSolve}
+      />
+
+      <InviteJoinModal
+        invite={activeInvite}
+        error={inviteError}
+        onClose={clearInviteParam}
+        onAccept={handleAcceptInvite}
       />
 
       {/* Toast Notification */}

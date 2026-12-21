@@ -80,4 +80,11 @@ export const api = {
   createGroup: (payload) => request('/api/groups', { method: 'POST', body: JSON.stringify(payload) }),
   updateGroup: (id, payload) => request(`/api/groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteGroup: (id) => request(`/api/groups/${id}`, { method: 'DELETE' }),
+  // Shareable Invite Links (Officer / Admin generate; anyone joins as User)
+  listInvites: () => request('/api/invites'),
+  createInvite: (payload) => request('/api/invites', { method: 'POST', body: JSON.stringify(payload || {}) }),
+  revokeInvite: (id) => request(`/api/invites/${id}`, { method: 'DELETE' }),
+  previewInvite: (code) => request(`/api/invites/${encodeURIComponent(code)}/preview`),
+  acceptInvite: (code, payload) =>
+    request(`/api/invites/${encodeURIComponent(code)}/accept`, { method: 'POST', body: JSON.stringify(payload || {}) }),
 };
