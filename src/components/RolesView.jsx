@@ -29,6 +29,7 @@ export default function RolesView({
   state,
   currentUser,
   onOpenAuth,
+  onOpenLinkLeetCode,
   onLogout,
   onAccountsChanged,
   onSessionCreated,
@@ -338,7 +339,18 @@ export default function RolesView({
             </div>
           </div>
 
-          <div className="flex shrink-0 gap-2">
+          <div className="flex flex-wrap shrink-0 gap-2">
+            {currentUser && onOpenLinkLeetCode && (
+              <button
+                onClick={onOpenLinkLeetCode}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                {members.find((m) => m.id === currentUser.memberId)?.leetcodeUsername
+                  ? `LC: ${members.find((m) => m.id === currentUser.memberId).leetcodeUsername}`
+                  : 'Link LeetCode'}
+              </button>
+            )}
             {currentUser ? (
               <button
                 onClick={onLogout}

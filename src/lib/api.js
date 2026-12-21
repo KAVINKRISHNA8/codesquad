@@ -45,6 +45,7 @@ export const api = {
   setupAdmin: (payload) => request('/api/auth/setup-admin', { method: 'POST', body: JSON.stringify(payload) }),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   register: (payload) => request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  linkMyLeetCode: (payload) => request('/api/auth/me/link-leetcode', { method: 'POST', body: JSON.stringify(payload) }),
   listAccounts: () => request('/api/auth/accounts'),
   createAccount: (payload) => request('/api/auth/accounts', { method: 'POST', body: JSON.stringify(payload) }),
   updateAccount: (id, payload) => request(`/api/auth/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),

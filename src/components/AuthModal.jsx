@@ -181,14 +181,15 @@ export default function AuthModal({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-amber-400">
-                  LeetCode <span className="text-slate-500">(optional)</span>
+                  LeetCode ID <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={leetcodeUsername}
                   onChange={(e) => setLeetcodeUsername(e.target.value)}
-                  placeholder="username"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                  placeholder="username or profile URL"
+                  required
+                  className="w-full rounded-lg border border-amber-500/45 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                 />
               </div>
               <div>
@@ -203,6 +204,9 @@ export default function AuthModal({
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
                 />
               </div>
+              <p className="col-span-full text-[10px] text-slate-500">
+                Your LeetCode account is verified live on signup to auto-track daily tasks &amp; progress.
+              </p>
             </div>
           )}
 

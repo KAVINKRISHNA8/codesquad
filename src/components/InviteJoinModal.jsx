@@ -140,14 +140,15 @@ export default function InviteJoinModal({ invite, error: loadError, onClose, onA
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-amber-400">
-                  LeetCode Username <span className="text-slate-500">(opt)</span>
+                  LeetCode ID <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={leetcodeUsername}
                   onChange={(e) => setLeetcodeUsername(e.target.value)}
-                  placeholder="username"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
+                  placeholder="username or profile URL"
+                  required
+                  className="w-full rounded-lg border border-amber-500/45 bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
               <div>

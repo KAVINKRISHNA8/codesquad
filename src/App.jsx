@@ -32,6 +32,7 @@ import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import InviteJoinModal from './components/InviteJoinModal.jsx';
+import LinkLeetCodeModal from './components/LinkLeetCodeModal.jsx';
 
 export default function App() {
   const [state, setState] = useState(null);
@@ -52,6 +53,7 @@ export default function App() {
   const [logMember, setLogMember] = useState(null);
   const [activeInvite, setActiveInvite] = useState(null);
   const [inviteError, setInviteError] = useState('');
+  const [linkLeetModalOpen, setLinkLeetModalOpen] = useState(false);
 
   const lastSeenAlertIdRef = useRef(null);
   const toastTimerRef = useRef(null);
@@ -205,7 +207,14 @@ export default function App() {
     setAuthToken(res.token);
     setCurrentUser(res.user);
     applyNewState(res.state);
-    showToast(`Welcome ${res.user.displayName}! Joined as USER.`, 'success');
+    showToast(`Welcome ${res.user.displayName}! LeetCode linked & synced live.`, 'success');
+  }
+
+  async function handleLinkMyLeetCode(payload) {
+    const res = await api.linkMyLeetCode(payload);
+    if (res.user) setCurrentUser(res.user);
+    applyNewState(res.state, { checkAlerts: true });
+    showToast(`Linked LeetCode @${res.state.members.find((m) => m.id === res.memberId)?.leetcodeUsername || ''} & synced live!`, 'success');
   }
 
   async function handleSetupAdmin(payload) {
@@ -454,6 +463,10 @@ export default function App() {
 
   const riskBadgeCount = state.members.filter((m) => m.computed.status === 'risk' || m.computed.status === 'missed').length;
   const isAdmin = hasRole(currentUser?.role, 'admin');
+  const myLinkedMember = currentUser?.memberId
+    ? state.members.find((m) => m.id === currentUser.memberId) || null
+    : null;
+  const needsLeetCodeLink = Boolean(currentUser && (!myLinkedMember || !myLinkedMember.leetcodeUsername));
   const userRoleMeta = currentUser ? ROLE_META[currentUser.role] : null;
   const UserRoleIcon = userRoleMeta?.icon || LogIn;
 
@@ -570,6 +583,24 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+        {/* Prompt signed-in users without a linked LeetCode account */}
+        {needsLeetCodeLink && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-4 py-3 text-xs">
+            <div className="flex items-center gap-2.5 text-amber-100">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                <strong>Link your LeetCode account</strong> so your daily progress and assigned 2-problem tasks update automatically!
+              </span>
+            </div>
+            <button
+              onClick={() => setLinkLeetModalOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-300 transition"
+            >
+              Link LeetCode Now
+            </button>
+          </div>
+        )}
+
         {/* Global Admin Pending Officer Approval Banner */}
         {isAdmin && (state.authMeta?.pendingOfficerCount || 0) > 0 && tab !== 'roles' && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/55 bg-amber-500/15 px-4 py-3 text-xs">
@@ -689,6 +720,7 @@ export default function App() {
             state={state}
             currentUser={currentUser}
             onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenLinkLeetCode={() => setLinkLeetModalOpen(true)}
             onLogout={handleLogout}
             onAccountsChanged={(nextState) => applyNewState(nextState)}
             onSessionCreated={(token, userObj) => {
@@ -736,6 +768,14 @@ export default function App() {
         error={inviteError}
         onClose={clearInviteParam}
         onAccept={handleAcceptInvite}
+      />
+
+      <LinkLeetCodeModal
+        open={linkLeetModalOpen}
+        currentUser={currentUser}
+        member={myLinkedMember}
+        onClose={() => setLinkLeetModalOpen(false)}
+        onLink={handleLinkMyLeetCode}
       />
 
       {/* Toast Notification */}

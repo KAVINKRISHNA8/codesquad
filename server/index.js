@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadDb, saveDb, createEmptyMember, createDemoData, getDateKey } from './store.js';
-import { syncMemberLive } from './fetchers.js';
+import { syncMemberLive, cleanLeetCodeHandle, cleanGfgHandle } from './fetchers.js';
 import { enrichState, evaluateScheduledAlerts, recordAlert, parseProblemLink } from './alerts.js';
 import {
   ensureAuthState,
@@ -119,23 +119,33 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ token, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
 });
 
-// Public self-signup — strictly locked to the "user" role!
+// Public self-signup — strictly locked to the "user" role, requires valid LeetCode ID!
 app.post('/api/auth/register', async (req, res) => {
   const db = loadDb();
   const { username, displayName, password, leetcodeUsername = '', gfgUsername = '' } = req.body || {};
   const cleanName = String(displayName || username || '').trim();
-  const lc = String(leetcodeUsername || '').trim();
-  const gfg = String(gfgUsername || '').trim();
+  const lc = cleanLeetCodeHandle(leetcodeUsername);
+  const gfg = cleanGfgHandle(gfgUsername);
+
+  if (!lc) {
+    return res.status(400).json({
+      error: 'Please enter your LeetCode username (or profile URL) to link your account.',
+    });
+  }
 
   try {
-    let linkedMember = null;
-    if (lc || gfg) {
-      linkedMember = createEmptyMember({
-        name: cleanName,
-        role: 'user',
-        leetcodeUsername: lc,
-        gfgUsername: gfg,
-        color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
+    const linkedMember = createEmptyMember({
+      name: cleanName,
+      role: 'user',
+      leetcodeUsername: lc,
+      gfgUsername: gfg,
+      color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
+    });
+
+    const syncResult = await syncMemberLive(linkedMember, db.settings.timezone);
+    if (!syncResult.leetcode?.ok) {
+      return res.status(400).json({
+        error: syncResult.leetcode?.message || `Could not verify LeetCode user "${lc}". Check your username and try again.`,
       });
     }
 
@@ -144,29 +154,79 @@ app.post('/api/auth/register', async (req, res) => {
       displayName: cleanName,
       password,
       role: 'user', // HARDCODED: public signups can NEVER become officer or admin
-      memberId: linkedMember ? linkedMember.id : null,
+      memberId: linkedMember.id,
     });
 
-    if (linkedMember) {
-      db.members.push(linkedMember);
-      try {
-        await syncMemberLive(linkedMember, db.settings.timezone);
-      } catch (err) {
-        console.error('[register] Initial sync failed:', err.message);
-      }
-    }
-
+    db.members.push(linkedMember);
     saveDb(db);
     const token = signSessionToken(db, account);
     res.status(201).json({
       token,
       user: sanitizeAccount(account),
+      syncResult,
       authMeta: getAuthMeta(db),
       state: enrichState(db),
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// Self-service: any signed-in user links/updates their own LeetCode (& optional GFG) account
+app.post('/api/auth/me/link-leetcode', requireRole('user'), async (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const account = auth.accounts.find((a) => a.id === req.user.id);
+  if (!account) return res.status(404).json({ error: 'Account not found' });
+
+  const lc = cleanLeetCodeHandle(req.body?.leetcodeUsername);
+  const gfg = cleanGfgHandle(req.body?.gfgUsername);
+  const displayName = String(req.body?.displayName || account.displayName || account.username).trim();
+
+  if (!lc) {
+    return res.status(400).json({
+      error: 'Please enter a valid LeetCode username or profile URL (e.g. leetcode.com/u/yourname/).',
+    });
+  }
+
+  let member = account.memberId ? db.members.find((m) => m.id === account.memberId) : null;
+  const createdNew = !member;
+
+  if (!member) {
+    member = createEmptyMember({
+      name: displayName,
+      role: account.role,
+      leetcodeUsername: lc,
+      gfgUsername: gfg,
+      color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
+    });
+  } else {
+    member.leetcodeUsername = lc;
+    if (req.body?.gfgUsername !== undefined) member.gfgUsername = gfg;
+    if (displayName) member.name = displayName;
+    member.role = account.role;
+  }
+
+  const syncResult = await syncMemberLive(member, db.settings.timezone);
+  if (!syncResult.leetcode?.ok) {
+    return res.status(400).json({
+      error: syncResult.leetcode?.message || `Could not find LeetCode user "${lc}". Check spelling and try again.`,
+    });
+  }
+
+  if (createdNew) {
+    db.members.push(member);
+    account.memberId = member.id;
+  }
+
+  saveDb(db);
+  res.json({
+    ok: true,
+    user: sanitizeAccount(account),
+    memberId: member.id,
+    syncResult,
+    state: enrichState(db),
+  });
 });
 
 // Admin: list issued Officer credentials (masked hints only)
@@ -889,8 +949,12 @@ app.post('/api/invites/:code/accept', async (req, res) => {
 
   const { username, displayName, password, leetcodeUsername = '', gfgUsername = '' } = req.body || {};
   const cleanName = String(displayName || username || '').trim();
-  const lc = String(leetcodeUsername || '').trim();
-  const gfg = String(gfgUsername || '').trim();
+  const lc = cleanLeetCodeHandle(leetcodeUsername);
+  const gfg = cleanGfgHandle(gfgUsername);
+
+  if (!lc) {
+    return res.status(400).json({ error: 'Please enter your LeetCode username (or profile URL) to link your account.' });
+  }
 
   try {
     const member = createEmptyMember({
@@ -900,6 +964,13 @@ app.post('/api/invites/:code/accept', async (req, res) => {
       gfgUsername: gfg,
       color: ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'][db.members.length % 6],
     });
+    const syncResult = await syncMemberLive(member, db.settings.timezone);
+    if (!syncResult.leetcode?.ok) {
+      return res.status(400).json({
+        error: syncResult.leetcode?.message || `Could not verify LeetCode user "${lc}". Check your username and try again.`,
+      });
+    }
+
     const account = createAccountRecord(db, {
       username,
       displayName: cleanName,
@@ -924,14 +995,6 @@ app.post('/api/invites/:code/accept', async (req, res) => {
       }
     }
     inv.usesCount = (inv.usesCount || 0) + 1;
-
-    if (lc || gfg) {
-      try {
-        await syncMemberLive(member, db.settings.timezone);
-      } catch (err) {
-        console.error('[invite] Initial sync failed:', err.message);
-      }
-    }
 
     await recordAlert(db, {
       type: 'safe',
