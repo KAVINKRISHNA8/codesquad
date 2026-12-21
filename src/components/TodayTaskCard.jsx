@@ -313,6 +313,11 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
                   style={{ width: `${myMember.computed.taskProgressPct}%` }}
                 />
               </div>
+              {!myMember.leetcodeUsername && (
+                <p className="mt-1.5 text-[11px] text-amber-300/90">
+                  No LeetCode ID linked on your card yet — click <strong>+ Add ID</strong> below so solved problems auto-sync!
+                </p>
+              )}
             </div>
           )}
 

@@ -263,7 +263,15 @@ export default function App() {
     if (editingMember) {
       const res = await api.updateMember(editingMember.id, payload);
       applyNewState(res.state);
-      showToast(`Updated ${payload.name}`, 'success');
+      const lcStatus = res.syncResult?.leetcode;
+      const gfgStatus = res.syncResult?.gfg;
+      if (lcStatus?.ok || gfgStatus?.ok) {
+        showToast(`Updated ${payload.name} & synced live!`, 'success');
+      } else if (lcStatus && !lcStatus.ok) {
+        showToast(`Updated ${payload.name} — ${lcStatus.message}`, 'warning');
+      } else {
+        showToast(`Updated ${payload.name}`, 'success');
+      }
     } else {
       const res = await api.addMember(payload);
       applyNewState(res.state);

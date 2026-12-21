@@ -355,6 +355,20 @@ export default function DashboardView({
                               <ExternalLink className="h-2.5 w-2.5" />
                             </a>
                           )}
+                          {!m.leetcodeUsername && !m.gfgUsername && (
+                            <span className="inline-flex items-center gap-1.5 text-amber-300/90">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              No LeetCode / GFG ID linked
+                              {canLogForMember && (
+                                <button
+                                  onClick={() => onEditMember(m)}
+                                  className="rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/30 transition"
+                                >
+                                  + Add ID
+                                </button>
+                              )}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -498,11 +512,11 @@ export default function DashboardView({
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                     </button>
-                    {isOfficer && (
+                    {canLogForMember && (
                       <button
                         onClick={() => onEditMember(m)}
                         className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition"
-                        title="Edit member"
+                        title={isOfficer ? 'Edit member' : 'Edit my LeetCode / GFG ID'}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>

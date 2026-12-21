@@ -677,32 +677,55 @@ export default async (req, context) => {
 
     const memberMatch = pathname.match(/^\/api\/members\/([^/]+)$/);
     if (memberMatch && method === 'PATCH') {
-      const denied = checkRole(user, 'officer');
+      const denied = checkRole(user, 'user');
       if (denied) return denied;
       const id = decodeURIComponent(memberMatch[1]);
       const member = db.members.find((m) => m.id === id);
       if (!member) return Response.json({ error: 'Member not found' }, { status: 404 });
 
+      const isOfficerOrAdmin = hasRole(user.role, 'officer');
+      const isOwnMember = Boolean(user.memberId && user.memberId === member.id);
+      if (!isOfficerOrAdmin && !isOwnMember) {
+        return Response.json({ error: 'You can only edit your own LeetCode / GFG IDs' }, { status: 403 });
+      }
+
+      const prevLc = member.leetcodeUsername || '';
+      const prevGfg = member.gfgUsername || '';
+
       const body = await parseBody(req);
-      const fields = ['name', 'leetcodeUsername', 'gfgUsername', 'color', 'alertsEnabled', 'customNote'];
-      for (const key of fields) {
+      const allowedFields = isOfficerOrAdmin
+        ? ['name', 'leetcodeUsername', 'gfgUsername', 'color', 'alertsEnabled', 'customNote']
+        : ['name', 'leetcodeUsername', 'gfgUsername', 'customNote'];
+      for (const key of allowedFields) {
         if (body[key] !== undefined) {
           member[key] = typeof body[key] === 'string' ? body[key].trim() : body[key];
         }
       }
-      if (body.role !== undefined) {
+      if (body.role !== undefined && isOfficerOrAdmin) {
         if (user.role !== 'admin') {
           return Response.json({ error: 'Only Admin can change member roles' }, { status: 403 });
         }
         member.role = normalizeRole(body.role);
       }
-      if (body.dailyGoalOverride !== undefined) {
+      if (body.dailyGoalOverride !== undefined && isOfficerOrAdmin) {
         const val = body.dailyGoalOverride;
         member.dailyGoalOverride = val === '' || val === null || Number(val) <= 0 ? null : Number(val);
       }
 
+      const handlesChanged =
+        (member.leetcodeUsername || '') !== prevLc || (member.gfgUsername || '') !== prevGfg;
+
+      let syncResult = null;
+      if (handlesChanged && (member.leetcodeUsername || member.gfgUsername)) {
+        try {
+          syncResult = await syncMemberLive(member, db.settings.timezone);
+        } catch (err) {
+          console.error('[netlify-api] Post-edit sync failed:', err?.message);
+        }
+      }
+
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ syncResult, state: enrichState(db) });
     }
 
     if (memberMatch && method === 'DELETE') {

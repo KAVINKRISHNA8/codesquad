@@ -586,30 +586,53 @@ app.post('/api/members', requireRole('officer'), async (req, res) => {
   res.status(201).json({ memberId: member.id, syncResult, state: enrichState(db) });
 });
 
-app.patch('/api/members/:id', requireRole('officer'), (req, res) => {
+app.patch('/api/members/:id', requireRole('user'), async (req, res) => {
   const db = loadDb();
   const member = db.members.find((m) => m.id === req.params.id);
   if (!member) return res.status(404).json({ error: 'Member not found' });
 
-  const fields = ['name', 'leetcodeUsername', 'gfgUsername', 'color', 'alertsEnabled', 'customNote'];
-  for (const key of fields) {
+  const isOfficerOrAdmin = hasRole(req.user.role, 'officer');
+  const isOwnMember = Boolean(req.user.memberId && req.user.memberId === member.id);
+  if (!isOfficerOrAdmin && !isOwnMember) {
+    return res.status(403).json({ error: 'You can only edit your own LeetCode / GFG IDs' });
+  }
+
+  const prevLc = member.leetcodeUsername || '';
+  const prevGfg = member.gfgUsername || '';
+
+  const allowedFields = isOfficerOrAdmin
+    ? ['name', 'leetcodeUsername', 'gfgUsername', 'color', 'alertsEnabled', 'customNote']
+    : ['name', 'leetcodeUsername', 'gfgUsername', 'customNote'];
+  for (const key of allowedFields) {
     if (req.body[key] !== undefined) {
       member[key] = typeof req.body[key] === 'string' ? req.body[key].trim() : req.body[key];
     }
   }
-  if (req.body.role !== undefined) {
+  if (req.body.role !== undefined && isOfficerOrAdmin) {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ error: 'Only Admin can change member roles' });
     }
     member.role = normalizeRole(req.body.role);
   }
-  if (req.body.dailyGoalOverride !== undefined) {
+  if (req.body.dailyGoalOverride !== undefined && isOfficerOrAdmin) {
     const val = req.body.dailyGoalOverride;
     member.dailyGoalOverride = val === '' || val === null || Number(val) <= 0 ? null : Number(val);
   }
 
+  const handlesChanged =
+    (member.leetcodeUsername || '') !== prevLc || (member.gfgUsername || '') !== prevGfg;
+
+  let syncResult = null;
+  if (handlesChanged && (member.leetcodeUsername || member.gfgUsername)) {
+    try {
+      syncResult = await syncMemberLive(member, db.settings.timezone);
+    } catch (err) {
+      console.error('[api] Post-edit sync failed:', err.message);
+    }
+  }
+
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ syncResult, state: enrichState(db) });
 });
 
 app.delete('/api/members/:id', requireRole('admin'), (req, res) => {
