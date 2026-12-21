@@ -78,6 +78,8 @@ export const api = {
   createBatch: (payload) => request('/api/batches', { method: 'POST', body: JSON.stringify(payload) }),
   updateBatch: (id, payload) => request(`/api/batches/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteBatch: (id) => request(`/api/batches/${id}`, { method: 'DELETE' }),
+  updateBatchMember: (batchId, action, memberId) =>
+    request(`/api/batches/${batchId}/members`, { method: 'POST', body: JSON.stringify({ action, memberId }) }),
   createGroup: (payload) => request('/api/groups', { method: 'POST', body: JSON.stringify(payload) }),
   updateGroup: (id, payload) => request(`/api/groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteGroup: (id) => request(`/api/groups/${id}`, { method: 'DELETE' }),

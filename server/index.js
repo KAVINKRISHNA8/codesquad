@@ -72,9 +72,9 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, uptime: process.uptime(), time: new Date().toISOString() });
 });
 
-app.get('/api/state', (_req, res) => {
+app.get('/api/state', (req, res) => {
   const db = loadDb();
-  res.json(enrichState(db));
+  res.json(enrichState(db, req.user));
 });
 
 // ───────── AUTH & OFFICER EMAIL APPROVAL ─────────
@@ -99,7 +99,7 @@ app.post('/api/auth/setup-admin', (req, res) => {
       token,
       user: sanitizeAccount(account),
       authMeta: getAuthMeta(db),
-      state: enrichState(db),
+      state: enrichState(db, account),
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -165,7 +165,7 @@ app.post('/api/auth/register', async (req, res) => {
       user: sanitizeAccount(account),
       syncResult,
       authMeta: getAuthMeta(db),
-      state: enrichState(db),
+      state: enrichState(db, account),
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -225,7 +225,7 @@ app.post('/api/auth/me/link-leetcode', requireRole('user'), async (req, res) => 
     user: sanitizeAccount(account),
     memberId: member.id,
     syncResult,
-    state: enrichState(db),
+    state: enrichState(db, account),
   });
 });
 
@@ -255,7 +255,7 @@ app.post('/api/auth/officer-credentials', requireRole('admin'), (req, res) => {
       rawCode, // returned ONCE to Admin so they can share it privately
       credential: sanitizeCredentialForAdmin(credential),
       credentials: ensureAuthState(db).officerCredentials.map(sanitizeCredentialForAdmin),
-      state: enrichState(db),
+      state: enrichState(db, req.user),
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -277,7 +277,7 @@ app.delete('/api/auth/officer-credentials/:id', requireRole('admin'), (req, res)
   saveDb(db);
   res.json({
     credentials: auth.officerCredentials.map(sanitizeCredentialForAdmin),
-    state: enrichState(db),
+    state: enrichState(db, req.user),
   });
 });
 
@@ -347,7 +347,7 @@ app.post('/api/auth/officer-credentials/redeem', async (req, res) => {
     token: newToken,
     user: sanitizeAccount(account),
     emailStatus: request.emailStatus,
-    state: enrichState(db),
+    state: enrichState(db, account),
   });
 });
 
@@ -397,7 +397,7 @@ app.post('/api/auth/request-officer', requireRole('user'), async (req, res) => {
   res.status(201).json({
     ok: true,
     emailStatus: request.emailStatus,
-    state: enrichState(db),
+    state: enrichState(db, req.user),
   });
 });
 
@@ -476,7 +476,7 @@ app.post('/api/auth/officer-requests/:id/resolve', requireRole('admin'), async (
     result,
     accounts: auth.accounts.map(sanitizeAccount),
     requests: auth.officerRequests.map((r) => sanitizeOfficerRequestForAdmin(r, siteUrl)),
-    state: enrichState(db),
+    state: enrichState(db, req.user),
   });
 });
 
@@ -515,7 +515,7 @@ app.post('/api/auth/accounts', requireRole('admin'), async (req, res) => {
       account: sanitizeAccount(account),
       pendingRequest,
       accounts: ensureAuthState(db).accounts.map(sanitizeAccount),
-      state: enrichState(db),
+      state: enrichState(db, account),
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -591,7 +591,7 @@ app.patch('/api/auth/accounts/:id', requireRole('admin'), async (req, res) => {
     account: sanitizeAccount(account),
     pendingRequest,
     accounts: auth.accounts.map(sanitizeAccount),
-    state: enrichState(db),
+    state: enrichState(db, account),
   });
 });
 
@@ -605,7 +605,7 @@ app.delete('/api/auth/accounts/:id', requireRole('admin'), (req, res) => {
   }
   auth.accounts = auth.accounts.filter((a) => a.id !== req.params.id);
   saveDb(db);
-  res.json({ accounts: auth.accounts.map(sanitizeAccount), state: enrichState(db) });
+  res.json({ accounts: auth.accounts.map(sanitizeAccount), state: enrichState(db, req.user) });
 });
 
 // ───────── SQUAD MEMBERS ─────────
@@ -643,7 +643,7 @@ app.post('/api/members', requireRole('officer'), async (req, res) => {
     console.error('[api] Initial sync failed:', err.message);
   }
 
-  res.status(201).json({ memberId: member.id, syncResult, state: enrichState(db) });
+  res.status(201).json({ memberId: member.id, syncResult, state: enrichState(db, req.user) });
 });
 
 app.patch('/api/members/:id', requireRole('user'), async (req, res) => {
@@ -692,7 +692,7 @@ app.patch('/api/members/:id', requireRole('user'), async (req, res) => {
   }
 
   saveDb(db);
-  res.json({ syncResult, state: enrichState(db) });
+  res.json({ syncResult, state: enrichState(db, req.user) });
 });
 
 app.delete('/api/members/:id', requireRole('admin'), (req, res) => {
@@ -708,7 +708,7 @@ app.delete('/api/members/:id', requireRole('admin'), (req, res) => {
     b.memberIds = (b.memberIds || []).filter((id) => id !== req.params.id);
   }
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 // ───────── BATCHES (Officer & Admin only) ─────────
@@ -733,7 +733,7 @@ app.post('/api/batches', requireRole('officer'), (req, res) => {
   };
   db.batches.unshift(batch);
   saveDb(db);
-  res.status(201).json({ batch, state: enrichState(db) });
+  res.status(201).json({ batch, state: enrichState(db, req.user) });
 });
 
 app.patch('/api/batches/:id', requireRole('officer'), (req, res) => {
@@ -752,7 +752,7 @@ app.patch('/api/batches/:id', requireRole('officer'), (req, res) => {
   if (Array.isArray(memberIds)) batch.memberIds = [...new Set(memberIds)];
 
   saveDb(db);
-  res.json({ batch, state: enrichState(db) });
+  res.json({ batch, state: enrichState(db, req.user) });
 });
 
 app.delete('/api/batches/:id', requireRole('officer'), (req, res) => {
@@ -765,7 +765,36 @@ app.delete('/api/batches/:id', requireRole('officer'), (req, res) => {
     if (g.batchId === req.params.id) g.batchId = null;
   }
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
+});
+
+app.post('/api/batches/:id/members', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.batches)) db.batches = [];
+  const batch = db.batches.find((b) => b.id === req.params.id);
+  if (!batch) return res.status(404).json({ error: 'Batch not found' });
+
+  const { action, memberId } = req.body || {};
+  if (!memberId || !(db.members || []).some((m) => m.id === memberId)) {
+    return res.status(404).json({ error: 'Member not found' });
+  }
+  if (!Array.isArray(batch.memberIds)) batch.memberIds = [];
+
+  if (action === 'remove') {
+    batch.memberIds = batch.memberIds.filter((id) => id !== memberId);
+    for (const g of db.groups || []) {
+      if (g.batchId === batch.id && Array.isArray(g.memberIds)) {
+        g.memberIds = g.memberIds.filter((id) => id !== memberId);
+      }
+    }
+  } else if (action === 'add') {
+    if (!batch.memberIds.includes(memberId)) batch.memberIds.push(memberId);
+  } else {
+    return res.status(400).json({ error: 'Action must be "add" or "remove"' });
+  }
+
+  saveDb(db);
+  res.json({ batch, state: enrichState(db, req.user) });
 });
 
 // ───────── GROUPS (Any User, Officer, or Admin) ─────────
@@ -796,7 +825,7 @@ app.post('/api/groups', requireRole('user'), (req, res) => {
   };
   db.groups.unshift(group);
   saveDb(db);
-  res.status(201).json({ group, state: enrichState(db) });
+  res.status(201).json({ group, state: enrichState(db, req.user) });
 });
 
 app.patch('/api/groups/:id', requireRole('user'), (req, res) => {
@@ -818,7 +847,7 @@ app.patch('/api/groups/:id', requireRole('user'), (req, res) => {
   if (Array.isArray(memberIds)) group.memberIds = [...new Set(memberIds)];
 
   saveDb(db);
-  res.json({ group, state: enrichState(db) });
+  res.json({ group, state: enrichState(db, req.user) });
 });
 
 app.delete('/api/groups/:id', requireRole('user'), (req, res) => {
@@ -831,7 +860,7 @@ app.delete('/api/groups/:id', requireRole('user'), (req, res) => {
   }
   db.groups = db.groups.filter((g) => g.id !== req.params.id);
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 // ───────── SHAREABLE INVITE LINKS (Created by Officer/Admin; anyone can join as User) ─────────
@@ -1010,7 +1039,7 @@ app.post('/api/invites/:code/accept', async (req, res) => {
     res.status(201).json({
       token,
       user: sanitizeAccount(account),
-      state: enrichState(db),
+      state: enrichState(db, account),
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -1022,7 +1051,10 @@ app.post('/api/invites/:code/accept', async (req, res) => {
 app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
   const db = loadDb();
   if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
-  const { title = "Today's Challenge", problems = [] } = req.body || {};
+  const { title = "Today's Challenge", problems = [], batchId = null } = req.body || {};
+  const safeBatchId =
+    batchId && (db.batches || []).some((b) => b.id === batchId) ? batchId : null;
+  const targetBatch = safeBatchId ? (db.batches || []).find((b) => b.id === safeBatchId) : null;
 
   const cleanedProblems = (Array.isArray(problems) ? problems : [])
     .filter((p) => p && String(p.url || '').trim())
@@ -1048,9 +1080,12 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
   }
 
   const todayKey = getDateKey(new Date(), db.settings.timezone);
-  let existing = db.dailyTasks.find((t) => t.dateKey === todayKey);
+  let existing = db.dailyTasks.find(
+    (t) => t.dateKey === todayKey && (t.batchId || null) === safeBatchId
+  );
 
   if (existing) {
+    existing.batchId = safeBatchId;
     existing.title = String(title || '').trim().slice(0, 64) || "Today's Challenge";
     existing.problems = cleanedProblems;
     if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
@@ -1060,6 +1095,7 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
     existing = {
       id: crypto.randomUUID(),
       dateKey: todayKey,
+      batchId: safeBatchId,
       title: String(title || '').trim().slice(0, 64) || "Today's Challenge",
       problems: cleanedProblems,
       completions: {},
@@ -1074,13 +1110,15 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
 
   await recordAlert(db, {
     type: 'warning',
-    title: `Today's task assigned by @${req.user.username}!`,
+    title: targetBatch
+      ? `[${targetBatch.name}] Today's task assigned by @${req.user.username}!`
+      : `Today's task assigned by @${req.user.username}!`,
     message: cleanedProblems.map((p, i) => `${i + 1}. ${p.title}`).join(' · '),
     source: 'task',
   });
 
   saveDb(db);
-  res.status(201).json({ task: existing, state: enrichState(db) });
+  res.status(201).json({ task: existing, state: enrichState(db, req.user) });
 });
 
 app.delete('/api/daily-tasks/:id', requireRole('officer'), (req, res) => {
@@ -1088,7 +1126,7 @@ app.delete('/api/daily-tasks/:id', requireRole('officer'), (req, res) => {
   if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
   db.dailyTasks = db.dailyTasks.filter((t) => t.id !== req.params.id);
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 app.post('/api/daily-tasks/:id/toggle', requireRole('user'), async (req, res) => {
@@ -1138,7 +1176,7 @@ app.post('/api/daily-tasks/:id/toggle', requireRole('user'), async (req, res) =>
     saveDb(db);
   }
 
-  res.json({ completed, state: enrichState(db) });
+  res.json({ completed, state: enrichState(db, req.user) });
 });
 
 app.post('/api/members/:id/sync', async (req, res) => {
@@ -1149,7 +1187,7 @@ app.post('/api/members/:id/sync', async (req, res) => {
   const result = await syncMemberLive(member, db.settings.timezone);
   saveDb(db);
   await evaluateScheduledAlerts(db);
-  res.json({ result, state: enrichState(db) });
+  res.json({ result, state: enrichState(db, req.user) });
 });
 
 app.post('/api/sync', async (req, res) => {
@@ -1168,7 +1206,7 @@ app.post('/api/sync', async (req, res) => {
   });
 
   if (targets.length === 0) {
-    return res.json({ results: [], skipped: true, state: enrichState(db) });
+    return res.json({ results: [], skipped: true, state: enrichState(db, req.user) });
   }
 
   const results = await Promise.all(
@@ -1203,7 +1241,7 @@ app.post('/api/sync', async (req, res) => {
   }
 
   await evaluateScheduledAlerts(db);
-  res.json({ results, state: enrichState(db) });
+  res.json({ results, state: enrichState(db, req.user) });
 });
 
 app.post('/api/logs', requireRole('user'), async (req, res) => {
@@ -1253,7 +1291,7 @@ app.post('/api/logs', requireRole('user'), async (req, res) => {
     });
   }
 
-  res.status(201).json({ log, state: enrichState(db) });
+  res.status(201).json({ log, state: enrichState(db, req.user) });
 });
 
 app.delete('/api/logs/:id', requireRole('user'), (req, res) => {
@@ -1265,7 +1303,7 @@ app.delete('/api/logs/:id', requireRole('user'), (req, res) => {
   }
   db.manualLogs = db.manualLogs.filter((l) => l.id !== req.params.id);
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 app.patch('/api/settings', requireRole('admin'), async (req, res) => {
@@ -1289,7 +1327,7 @@ app.patch('/api/settings', requireRole('admin'), async (req, res) => {
 
   saveDb(db);
   await evaluateScheduledAlerts(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 app.post('/api/alerts/trigger', requireRole('officer'), async (req, res) => {
@@ -1324,14 +1362,14 @@ app.post('/api/alerts/trigger', requireRole('officer'), async (req, res) => {
     source: req.user.username,
   });
 
-  res.status(201).json({ alert: entry, state: enrichState(db) });
+  res.status(201).json({ alert: entry, state: enrichState(db, req.user) });
 });
 
 app.post('/api/alerts/clear', requireRole('admin'), (_req, res) => {
   const db = loadDb();
   db.alerts = [];
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 app.post('/api/demo/clear', requireRole('admin'), (_req, res) => {
@@ -1340,7 +1378,7 @@ app.post('/api/demo/clear', requireRole('admin'), (_req, res) => {
   db.alerts = db.alerts.filter((a) => a.source !== 'demo');
   db.deliveredDedupeKeys = [];
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 app.post('/api/demo/restore', requireRole('admin'), (_req, res) => {
@@ -1352,7 +1390,7 @@ app.post('/api/demo/restore', requireRole('admin'), (_req, res) => {
   }
   db.alerts = [...alerts, ...db.alerts].slice(0, 100);
   saveDb(db);
-  res.json({ state: enrichState(db) });
+  res.json({ state: enrichState(db, req.user) });
 });
 
 if (fs.existsSync(DIST_DIR)) {

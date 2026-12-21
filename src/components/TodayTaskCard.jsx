@@ -21,7 +21,7 @@ function createEmptyRow(index, defaultDifficulty = 'Medium') {
   };
 }
 
-function TaskModal({ open, onClose, initialTask, onSave }) {
+function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
   const [title, setTitle] = useState("Today's Challenge");
   const [rows, setRows] = useState([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
   const [saving, setSaving] = useState(false);
@@ -80,7 +80,11 @@ function TaskModal({ open, onClose, initialTask, onSave }) {
 
     setSaving(true);
     try {
-      await onSave({ title: title.trim() || "Today's Challenge", problems });
+      await onSave({
+        title: title.trim() || "Today's Challenge",
+        problems,
+        batchId: targetBatch?.id || null,
+      });
       onClose();
     } catch (err) {
       setError(err.message || 'Could not save task.');
@@ -96,7 +100,9 @@ function TaskModal({ open, onClose, initialTask, onSave }) {
           <div className="flex items-center gap-2">
             <CheckSquare className="h-5 w-5 text-emerald-400" />
             <div>
-              <h2 className="text-base font-semibold text-white">Assign Daily Problem Links</h2>
+              <h2 className="text-base font-semibold text-white">
+                Assign Daily Problem Links{targetBatch ? ` — ${targetBatch.name}` : ' — General'}
+              </h2>
               <p className="text-[11px] text-slate-400">
                 Add 2 or more LeetCode / GeeksforGeeks links — titles auto-detect
               </p>
@@ -219,9 +225,43 @@ const DIFF_BADGE = {
 };
 
 export default function TodayTaskCard({ state, currentUser, onStateChanged, showToast }) {
-  const { todayTask, members = [] } = state;
+  const { todayTasks = [], todayTask: legacyTodayTask, batches = [], members = [] } = state;
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const [modalOpen, setModalOpen] = useState(false);
+
+  const normalizedTasks = todayTasks.length > 0 ? todayTasks : legacyTodayTask ? [legacyTodayTask] : [];
+
+  const scopeTabs = isOfficer
+    ? [
+        { id: 'general', label: 'General (All)', batch: null },
+        ...batches.map((b) => ({ id: b.id, label: b.name, batch: b })),
+      ]
+    : normalizedTasks.map((t) => ({
+        id: t.batchId || 'general',
+        label: t.batchName || 'General',
+        batch: t.batchId ? { id: t.batchId, name: t.batchName } : null,
+      }));
+
+  const [selectedScopeId, setSelectedScopeId] = useState('general');
+
+  useEffect(() => {
+    if (scopeTabs.length === 0) return;
+    if (!scopeTabs.some((tab) => tab.id === selectedScopeId)) {
+      setSelectedScopeId(scopeTabs[0].id);
+    }
+  }, [scopeTabs.map((t) => t.id).join(','), selectedScopeId]);
+
+  const activeScope = scopeTabs.find((t) => t.id === selectedScopeId) || scopeTabs[0] || {
+    id: 'general',
+    label: 'General (All)',
+    batch: null,
+  };
+  const activeBatchId = activeScope.batch?.id || null;
+  const todayTask =
+    normalizedTasks.find((t) => (t.batchId || null) === activeBatchId) ||
+    (!isOfficer ? normalizedTasks[0] || null : null);
+
+  const scopeMemberCount = todayTask?.scopeMemberCount ?? (activeScope.batch ? activeScope.batch.memberIds?.length || 0 : members.length);
 
   const myMember = currentUser?.memberId
     ? members.find((m) => m.id === currentUser.memberId)
@@ -230,7 +270,8 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
   async function handleSaveTask(payload) {
     const res = await api.saveDailyTask(payload);
     onStateChanged(res.state);
-    showToast(`Published ${payload.problems.length} problem(s) to today's task!`, 'success');
+    const scopeLabel = activeScope.batch ? activeScope.batch.name : 'General';
+    showToast(`Published ${payload.problems.length} problem(s) to ${scopeLabel} task!`, 'success');
   }
 
   async function handleDeleteTask() {
@@ -253,13 +294,18 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
               <Sparkles className="h-3 w-3" />
               Today's Assigned Task
             </span>
+            {(todayTask?.batchName || activeScope.batch) && (
+              <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                Batch: {todayTask?.batchName || activeScope.batch?.name}
+              </span>
+            )}
             {todayTask && (
               <span className="text-[11px] text-slate-400">
                 Assigned by <span className="font-mono text-sky-300">@{todayTask.assignedByUsername}</span> ·{' '}
                 <span className="font-mono text-slate-200">{todayTask.problems.length}</span>{' '}
                 {todayTask.problems.length === 1 ? 'problem' : 'problems'} ·{' '}
                 <span className="font-mono text-emerald-300">
-                  {todayTask.allCompletedCount}/{members.length}
+                  {todayTask.allCompletedCount}/{scopeMemberCount}
                 </span>{' '}
                 finished all
               </span>
@@ -291,6 +337,38 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
           </div>
         )}
       </div>
+
+      {(isOfficer ? batches.length > 0 : scopeTabs.length > 1) && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-b border-slate-800/80 pb-3">
+          {scopeTabs.map((tab) => {
+            const tabTask = normalizedTasks.find((t) => (t.batchId || null) === (tab.batch?.id || null));
+            const active = tab.id === activeScope.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSelectedScopeId(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  active
+                    ? 'bg-indigo-500 text-white shadow-sm'
+                    : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tabTask && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
+                      active ? 'bg-indigo-700/70 text-indigo-100' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {tabTask.problems.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {!todayTask ? (
         <p className="mt-2 text-xs text-slate-400">
@@ -381,7 +459,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
                   </div>
 
                   <span className="shrink-0 rounded-lg bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-400">
-                    {p.completedCount}/{members.length} done
+                    {p.completedCount}/{scopeMemberCount} done
                   </span>
                 </div>
               );
@@ -394,6 +472,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         initialTask={todayTask}
+        targetBatch={activeScope.batch}
         onSave={handleSaveTask}
       />
     </div>

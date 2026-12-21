@@ -149,7 +149,7 @@ export default async (req, context) => {
 
   try {
     if (pathname === '/api/state' && method === 'GET') {
-      return Response.json(enrichState(db));
+      return Response.json(enrichState(db, user));
     }
 
     // ───────── AUTH & OFFICER EMAIL APPROVAL ─────────
@@ -174,7 +174,7 @@ export default async (req, context) => {
         await writeDb(store, db);
         const newToken = signSessionToken(db, account);
         return Response.json(
-          { token: newToken, user: sanitizeAccount(account), authMeta: getAuthMeta(db), state: enrichState(db) },
+          { token: newToken, user: sanitizeAccount(account), authMeta: getAuthMeta(db), state: enrichState(db, account) },
           { status: 201 }
         );
       } catch (err) {
@@ -243,7 +243,7 @@ export default async (req, context) => {
             user: sanitizeAccount(account),
             syncResult,
             authMeta: getAuthMeta(db),
-            state: enrichState(db),
+            state: enrichState(db, account),
           },
           { status: 201 }
         );
@@ -309,7 +309,7 @@ export default async (req, context) => {
         user: sanitizeAccount(account),
         memberId: member.id,
         syncResult,
-        state: enrichState(db),
+        state: enrichState(db, account),
       });
     }
 
@@ -341,7 +341,7 @@ export default async (req, context) => {
             rawCode,
             credential: sanitizeCredentialForAdmin(credential),
             credentials: ensureAuthState(db).officerCredentials.map(sanitizeCredentialForAdmin),
-            state: enrichState(db),
+            state: enrichState(db, user),
           },
           { status: 201 }
         );
@@ -368,7 +368,7 @@ export default async (req, context) => {
       await writeDb(store, db);
       return Response.json({
         credentials: auth.officerCredentials.map(sanitizeCredentialForAdmin),
-        state: enrichState(db),
+        state: enrichState(db, user),
       });
     }
 
@@ -437,7 +437,7 @@ export default async (req, context) => {
 
       await writeDb(store, db);
       return Response.json(
-        { ok: true, token: newToken, user: sanitizeAccount(account), emailStatus: request.emailStatus, state: enrichState(db) },
+        { ok: true, token: newToken, user: sanitizeAccount(account), emailStatus: request.emailStatus, state: enrichState(db, account) },
         { status: 201 }
       );
     }
@@ -486,7 +486,7 @@ export default async (req, context) => {
         source: 'credential',
       });
       await writeDb(store, db);
-      return Response.json({ ok: true, emailStatus: request.emailStatus, state: enrichState(db) }, { status: 201 });
+      return Response.json({ ok: true, emailStatus: request.emailStatus, state: enrichState(db, user) }, { status: 201 });
     }
 
     // Admin lists Officer approval requests
@@ -565,7 +565,7 @@ export default async (req, context) => {
         result,
         accounts: auth.accounts.map(sanitizeAccount),
         requests: auth.officerRequests.map((r) => sanitizeOfficerRequestForAdmin(r, siteUrl)),
-        state: enrichState(db),
+        state: enrichState(db, user),
       });
     }
 
@@ -605,7 +605,7 @@ export default async (req, context) => {
             account: sanitizeAccount(account),
             pendingRequest,
             accounts: ensureAuthState(db).accounts.map(sanitizeAccount),
-            state: enrichState(db),
+            state: enrichState(db, account),
           },
           { status: 201 }
         );
@@ -684,7 +684,7 @@ export default async (req, context) => {
         account: sanitizeAccount(account),
         pendingRequest,
         accounts: auth.accounts.map(sanitizeAccount),
-        state: enrichState(db),
+        state: enrichState(db, account),
       });
     }
 
@@ -700,7 +700,7 @@ export default async (req, context) => {
       }
       auth.accounts = auth.accounts.filter((a) => a.id !== id);
       await writeDb(store, db);
-      return Response.json({ accounts: auth.accounts.map(sanitizeAccount), state: enrichState(db) });
+      return Response.json({ accounts: auth.accounts.map(sanitizeAccount), state: enrichState(db, user) });
     }
 
     // ───────── SQUAD MEMBERS ─────────
@@ -738,7 +738,7 @@ export default async (req, context) => {
       }
 
       await writeDb(store, db);
-      return Response.json({ memberId: member.id, syncResult, state: enrichState(db) }, { status: 201 });
+      return Response.json({ memberId: member.id, syncResult, state: enrichState(db, user) }, { status: 201 });
     }
 
     const memberMatch = pathname.match(/^\/api\/members\/([^/]+)$/);
@@ -791,7 +791,7 @@ export default async (req, context) => {
       }
 
       await writeDb(store, db);
-      return Response.json({ syncResult, state: enrichState(db) });
+      return Response.json({ syncResult, state: enrichState(db, user) });
     }
 
     if (memberMatch && method === 'DELETE') {
@@ -809,7 +809,7 @@ export default async (req, context) => {
         b.memberIds = (b.memberIds || []).filter((mid) => mid !== id);
       }
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     // ───────── BATCHES (Officer & Admin only) ─────────
@@ -840,7 +840,7 @@ export default async (req, context) => {
       };
       db.batches.unshift(batch);
       await writeDb(store, db);
-      return Response.json({ batch, state: enrichState(db) }, { status: 201 });
+      return Response.json({ batch, state: enrichState(db, user) }, { status: 201 });
     }
 
     const batchMatch = pathname.match(/^\/api\/batches\/([^/]+)$/);
@@ -863,7 +863,7 @@ export default async (req, context) => {
       if (Array.isArray(body.memberIds)) batch.memberIds = [...new Set(body.memberIds)];
 
       await writeDb(store, db);
-      return Response.json({ batch, state: enrichState(db) });
+      return Response.json({ batch, state: enrichState(db, user) });
     }
 
     if (batchMatch && method === 'DELETE') {
@@ -878,7 +878,40 @@ export default async (req, context) => {
         if (g.batchId === id) g.batchId = null;
       }
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
+    }
+
+    const batchMemberMatch = pathname.match(/^\/api\/batches\/([^/]+)\/members$/);
+    if (batchMemberMatch && method === 'POST') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.batches)) db.batches = [];
+      const id = decodeURIComponent(batchMemberMatch[1]);
+      const batch = db.batches.find((b) => b.id === id);
+      if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
+
+      const body = await parseBody(req);
+      const { action, memberId } = body;
+      if (!memberId || !(db.members || []).some((m) => m.id === memberId)) {
+        return Response.json({ error: 'Member not found' }, { status: 404 });
+      }
+      if (!Array.isArray(batch.memberIds)) batch.memberIds = [];
+
+      if (action === 'remove') {
+        batch.memberIds = batch.memberIds.filter((mid) => mid !== memberId);
+        for (const g of db.groups || []) {
+          if (g.batchId === batch.id && Array.isArray(g.memberIds)) {
+            g.memberIds = g.memberIds.filter((mid) => mid !== memberId);
+          }
+        }
+      } else if (action === 'add') {
+        if (!batch.memberIds.includes(memberId)) batch.memberIds.push(memberId);
+      } else {
+        return Response.json({ error: 'Action must be "add" or "remove"' }, { status: 400 });
+      }
+
+      await writeDb(store, db);
+      return Response.json({ batch, state: enrichState(db, user) });
     }
 
     // ───────── GROUPS (Any User, Officer, or Admin) ─────────
@@ -910,7 +943,7 @@ export default async (req, context) => {
       };
       db.groups.unshift(group);
       await writeDb(store, db);
-      return Response.json({ group, state: enrichState(db) }, { status: 201 });
+      return Response.json({ group, state: enrichState(db, user) }, { status: 201 });
     }
 
     const groupMatch = pathname.match(/^\/api\/groups\/([^/]+)$/);
@@ -935,7 +968,7 @@ export default async (req, context) => {
       if (Array.isArray(body.memberIds)) group.memberIds = [...new Set(body.memberIds)];
 
       await writeDb(store, db);
-      return Response.json({ group, state: enrichState(db) });
+      return Response.json({ group, state: enrichState(db, user) });
     }
 
     if (groupMatch && method === 'DELETE') {
@@ -950,7 +983,7 @@ export default async (req, context) => {
       }
       db.groups = db.groups.filter((g) => g.id !== id);
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     // ───────── SHAREABLE INVITE LINKS (Created by Officer/Admin; anyone can join as User) ─────────
@@ -1133,7 +1166,7 @@ export default async (req, context) => {
         await writeDb(store, db);
         const newToken = signSessionToken(db, account);
         return Response.json(
-          { token: newToken, user: sanitizeAccount(account), state: enrichState(db) },
+          { token: newToken, user: sanitizeAccount(account), state: enrichState(db, account) },
           { status: 201 }
         );
       } catch (err) {
@@ -1148,6 +1181,9 @@ export default async (req, context) => {
       if (denied) return denied;
       if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
       const body = await parseBody(req);
+      const safeBatchId =
+        body.batchId && (db.batches || []).some((b) => b.id === body.batchId) ? body.batchId : null;
+      const targetBatch = safeBatchId ? (db.batches || []).find((b) => b.id === safeBatchId) : null;
       let cleanedProblems = [];
       try {
         cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
@@ -1177,9 +1213,12 @@ export default async (req, context) => {
       }
 
       const todayKey = getDateKey(new Date(), db.settings.timezone);
-      let existing = db.dailyTasks.find((t) => t.dateKey === todayKey);
+      let existing = db.dailyTasks.find(
+        (t) => t.dateKey === todayKey && (t.batchId || null) === safeBatchId
+      );
 
       if (existing) {
+        existing.batchId = safeBatchId;
         existing.title = String(body.title || '').trim().slice(0, 64) || "Today's Challenge";
         existing.problems = cleanedProblems;
         if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
@@ -1189,6 +1228,7 @@ export default async (req, context) => {
         existing = {
           id: crypto.randomUUID(),
           dateKey: todayKey,
+          batchId: safeBatchId,
           title: String(body.title || '').trim().slice(0, 64) || "Today's Challenge",
           problems: cleanedProblems,
           completions: {},
@@ -1203,13 +1243,15 @@ export default async (req, context) => {
 
       await recordAlert(db, {
         type: 'warning',
-        title: `Today's task assigned by @${user.username}!`,
+        title: targetBatch
+          ? `[${targetBatch.name}] Today's task assigned by @${user.username}!`
+          : `Today's task assigned by @${user.username}!`,
         message: cleanedProblems.map((p, i) => `${i + 1}. ${p.title}`).join(' · '),
         source: 'task',
       });
 
       await writeDb(store, db);
-      return Response.json({ task: existing, state: enrichState(db) }, { status: 201 });
+      return Response.json({ task: existing, state: enrichState(db, user) }, { status: 201 });
     }
 
     const dailyTaskMatch = pathname.match(/^\/api\/daily-tasks\/([^/]+)$/);
@@ -1220,7 +1262,7 @@ export default async (req, context) => {
       const id = decodeURIComponent(dailyTaskMatch[1]);
       db.dailyTasks = db.dailyTasks.filter((t) => t.id !== id);
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     const toggleTaskMatch = pathname.match(/^\/api\/daily-tasks\/([^/]+)\/toggle$/);
@@ -1272,7 +1314,7 @@ export default async (req, context) => {
       }
 
       await writeDb(store, db);
-      return Response.json({ completed, state: enrichState(db) });
+      return Response.json({ completed, state: enrichState(db, user) });
     }
 
     const syncMemberMatch = pathname.match(/^\/api\/members\/([^/]+)\/sync$/);
@@ -1284,7 +1326,7 @@ export default async (req, context) => {
       const result = await syncMemberLive(member, db.settings.timezone);
       await evaluateScheduledAlerts(db);
       await writeDb(store, db);
-      return Response.json({ result, state: enrichState(db) });
+      return Response.json({ result, state: enrichState(db, user) });
     }
 
     if (pathname === '/api/sync' && method === 'POST') {
@@ -1303,7 +1345,7 @@ export default async (req, context) => {
       });
 
       if (targets.length === 0) {
-        return Response.json({ results: [], skipped: true, state: enrichState(db) });
+        return Response.json({ results: [], skipped: true, state: enrichState(db, user) });
       }
 
       const results = await Promise.all(
@@ -1337,7 +1379,7 @@ export default async (req, context) => {
 
       await evaluateScheduledAlerts(db);
       await writeDb(store, db);
-      return Response.json({ results, state: enrichState(db) });
+      return Response.json({ results, state: enrichState(db, user) });
     }
 
     if (pathname === '/api/logs' && method === 'POST') {
@@ -1391,7 +1433,7 @@ export default async (req, context) => {
       }
 
       await writeDb(store, db);
-      return Response.json({ log, state: enrichState(db) }, { status: 201 });
+      return Response.json({ log, state: enrichState(db, user) }, { status: 201 });
     }
 
     const logMatch = pathname.match(/^\/api\/logs\/([^/]+)$/);
@@ -1406,7 +1448,7 @@ export default async (req, context) => {
       }
       db.manualLogs = db.manualLogs.filter((l) => l.id !== id);
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     if (pathname === '/api/settings' && method === 'PATCH') {
@@ -1430,7 +1472,7 @@ export default async (req, context) => {
 
       await evaluateScheduledAlerts(db);
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     if (pathname === '/api/alerts/trigger' && method === 'POST') {
@@ -1468,7 +1510,7 @@ export default async (req, context) => {
       });
 
       await writeDb(store, db);
-      return Response.json({ alert: entry, state: enrichState(db) }, { status: 201 });
+      return Response.json({ alert: entry, state: enrichState(db, user) }, { status: 201 });
     }
 
     if (pathname === '/api/alerts/clear' && method === 'POST') {
@@ -1476,7 +1518,7 @@ export default async (req, context) => {
       if (denied) return denied;
       db.alerts = [];
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     if (pathname === '/api/demo/clear' && method === 'POST') {
@@ -1486,7 +1528,7 @@ export default async (req, context) => {
       db.alerts = db.alerts.filter((a) => a.source !== 'demo');
       db.deliveredDedupeKeys = [];
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     if (pathname === '/api/demo/restore' && method === 'POST') {
@@ -1499,7 +1541,7 @@ export default async (req, context) => {
       }
       db.alerts = [...alerts, ...db.alerts].slice(0, 100);
       await writeDb(store, db);
-      return Response.json({ state: enrichState(db) });
+      return Response.json({ state: enrichState(db, user) });
     }
 
     return Response.json({ error: `Not found: ${method} ${pathname}` }, { status: 404 });

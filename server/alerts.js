@@ -104,7 +104,7 @@ export function parseProblemLink(rawUrl = '') {
   return { platform, slug, inferredTitle };
 }
 
-export function enrichState(db) {
+export function enrichState(db, viewer = null) {
   const settings = db.settings;
   const deadline = getDeadlineInfo(settings);
   const todayKey = deadline.todayKey;
@@ -115,12 +115,49 @@ export function enrichState(db) {
     logsByMember[log.memberId].push(log);
   }
 
-  // Active daily task for today (pick most recently updated for todayKey)
-  const rawTodayTask = (db.dailyTasks || [])
-    .filter((t) => t.dateKey === todayKey)
-    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0))[0] || null;
+  // Map each memberId -> Set of batchIds (direct batch membership OR via a group in that batch)
+  const memberBatchesMap = new Map();
+  const addMemberBatch = (mId, bId) => {
+    if (!mId || !bId) return;
+    if (!memberBatchesMap.has(mId)) memberBatchesMap.set(mId, new Set());
+    memberBatchesMap.get(mId).add(bId);
+  };
+  for (const b of db.batches || []) {
+    for (const mId of b.memberIds || []) addMemberBatch(mId, b.id);
+  }
+  for (const g of db.groups || []) {
+    if (g.batchId) {
+      for (const mId of g.memberIds || []) addMemberBatch(mId, g.batchId);
+    }
+  }
 
-  const members = (db.members || []).map((member) => {
+  // All daily tasks for today (General: batchId=null, plus per-Batch tasks)
+  const todayTasksRaw = (db.dailyTasks || [])
+    .filter((t) => t.dateKey === todayKey)
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+
+  const getTasksForMember = (memberId) => {
+    const mBatches = memberBatchesMap.get(memberId);
+    const batchTasks = mBatches
+      ? todayTasksRaw.filter((t) => t.batchId && mBatches.has(t.batchId))
+      : [];
+    if (batchTasks.length > 0) return batchTasks;
+    return todayTasksRaw.filter((t) => !t.batchId);
+  };
+
+  const isProblemDoneByMember = (task, prob, member) => {
+    const manualDone =
+      Array.isArray(task.completions?.[prob.id]) && task.completions[prob.id].includes(member.id);
+    const targetSlug = String(prob.slug || '').toLowerCase().trim();
+    const lcSubs = member.leetcode?.recentSubmissions || [];
+    const autoMatched =
+      prob.platform === 'leetcode' &&
+      targetSlug &&
+      lcSubs.some((s) => String(s.slug || '').toLowerCase().trim() === targetSlug);
+    return { done: manualDone || autoMatched, autoMatched };
+  };
+
+  const allMembers = (db.members || []).map((member) => {
     const memberLogs = logsByMember[member.id] || [];
     const combinedCalendar = {};
 
@@ -139,30 +176,23 @@ export function enrichState(db) {
       }
     }
 
-    // Check assigned daily task completion (manual toggle OR auto-matched LeetCode submission slug)
+    // Check assigned daily tasks applicable to this member (Batch-specific or General)
+    const memberTasks = getTasksForMember(member.id);
     const completedTaskIds = [];
     const autoMatchedTaskIds = [];
-    if (rawTodayTask && Array.isArray(rawTodayTask.problems)) {
-      const lcSubs = member.leetcode?.recentSubmissions || [];
-      for (const prob of rawTodayTask.problems) {
-        const manualDone =
-          Array.isArray(rawTodayTask.completions?.[prob.id]) &&
-          rawTodayTask.completions[prob.id].includes(member.id);
-        const targetSlug = String(prob.slug || '').toLowerCase().trim();
-        const autoMatched =
-          prob.platform === 'leetcode' &&
-          targetSlug &&
-          lcSubs.some((s) => {
-            const subSlug = String(s.slug || '').toLowerCase().trim();
-            return subSlug === targetSlug;
-          });
-        if (manualDone || autoMatched) {
-          completedTaskIds.push(prob.id);
-          if (autoMatched) autoMatchedTaskIds.push(prob.id);
+    let tasksTotalCount = 0;
+
+    for (const t of memberTasks) {
+      for (const prob of t.problems || []) {
+        tasksTotalCount++;
+        const { done, autoMatched } = isProblemDoneByMember(t, prob, member);
+        if (done) {
+          completedTaskIds.push(`${t.id}:${prob.id}`);
+          if (autoMatched) autoMatchedTaskIds.push(`${t.id}:${prob.id}`);
         }
       }
     }
-    const tasksTotalCount = rawTodayTask?.problems?.length || 0;
+
     const tasksCompletedCount = completedTaskIds.length;
     const taskProgressPct = tasksTotalCount > 0 ? Math.round((tasksCompletedCount / tasksTotalCount) * 100) : null;
 
@@ -254,6 +284,24 @@ export function enrichState(db) {
         manualLogsToday: memberLogs.filter((l) => l.dateKey === todayKey),
       },
     };
+  });
+
+  const canSeeAllBatches = Boolean(viewer && (viewer.role === 'officer' || viewer.role === 'admin'));
+  const viewerBatchIds =
+    viewer?.memberId && memberBatchesMap.has(viewer.memberId)
+      ? memberBatchesMap.get(viewer.memberId)
+      : new Set();
+
+  // Scope visible members: Officers/Admin see everyone; Users/Guests only see members in their own Batch(es) (or non-batched members if they aren't in any batch)
+  const members = allMembers.filter((m) => {
+    if (canSeeAllBatches) return true;
+    const mBatches = memberBatchesMap.get(m.id);
+    if (!mBatches || mBatches.size === 0) return true;
+    if (viewer?.memberId && m.id === viewer.memberId) return true;
+    for (const bId of mBatches) {
+      if (viewerBatchIds.has(bId)) return true;
+    }
+    return false;
   });
 
   // Sort leaderboard: today's safe status & solves first, then streak, then combined total
@@ -369,57 +417,81 @@ export function enrichState(db) {
     };
   });
 
-  const batches = (db.batches || []).map((b) => {
-    const childGroups = groups.filter((g) => g.batchId === b.id);
-    const uniqueMemberIds = new Set();
-    for (const mId of b.memberIds || []) {
-      if (memberMap.has(mId)) uniqueMemberIds.add(mId);
-    }
-    for (const g of childGroups) {
-      for (const mId of g.memberIds) uniqueMemberIds.add(mId);
-    }
-    const batchMembers = Array.from(uniqueMemberIds).map((id) => memberMap.get(id)).filter(Boolean);
-    return {
-      ...b,
-      groupCount: childGroups.length,
-      memberIds: Array.from(uniqueMemberIds),
-      stats: {
-        memberCount: batchMembers.length,
-        safeCount: batchMembers.filter((m) => m.computed.status === 'safe').length,
-        todayTotalSolves: batchMembers.reduce((s, m) => s + m.computed.todayTotal, 0),
-        combinedAllTime: batchMembers.reduce((s, m) => s + m.computed.combinedTotal, 0),
-      },
-    };
-  });
-
-  // Enrich todayTask with per-problem completion summaries
-  const todayTask = rawTodayTask
-    ? {
-        ...rawTodayTask,
-        problems: rawTodayTask.problems.map((p) => {
-          const completedBy = members
-            .filter((m) => m.computed.completedTaskIds.includes(p.id))
-            .map((m) => m.id);
-          return {
-            ...p,
-            completedBy,
-            completedCount: completedBy.length,
-          };
-        }),
-        allCompletedCount: members.filter(
-          (m) => m.computed.tasksTotalCount > 0 && m.computed.tasksCompletedCount >= m.computed.tasksTotalCount
-        ).length,
+  const batches = (db.batches || [])
+    .filter((b) => canSeeAllBatches || viewerBatchIds.has(b.id))
+    .map((b) => {
+      const childGroups = groups.filter((g) => g.batchId === b.id);
+      const uniqueMemberIds = new Set();
+      for (const mId of b.memberIds || []) {
+        if (memberMap.has(mId)) uniqueMemberIds.add(mId);
       }
-    : null;
+      for (const g of childGroups) {
+        for (const mId of g.memberIds) uniqueMemberIds.add(mId);
+      }
+      const batchMembers = Array.from(uniqueMemberIds).map((id) => memberMap.get(id)).filter(Boolean);
+      return {
+        ...b,
+        groupCount: childGroups.length,
+        memberIds: Array.from(uniqueMemberIds),
+        stats: {
+          memberCount: batchMembers.length,
+          safeCount: batchMembers.filter((m) => m.computed.status === 'safe').length,
+          todayTotalSolves: batchMembers.reduce((s, m) => s + m.computed.todayTotal, 0),
+          combinedAllTime: batchMembers.reduce((s, m) => s + m.computed.combinedTotal, 0),
+        },
+      };
+    });
+
+  const visibleGroups = groups.filter(
+    (g) => canSeeAllBatches || !g.batchId || viewerBatchIds.has(g.batchId)
+  );
+
+  // Enrich all visible today's tasks (General + per-Batch)
+  const enrichTask = (t) => {
+    const scopeMembers = t.batchId
+      ? members.filter((m) => memberBatchesMap.get(m.id)?.has(t.batchId))
+      : members;
+    const batchName = t.batchId
+      ? (db.batches || []).find((b) => b.id === t.batchId)?.name || 'Batch'
+      : null;
+
+    return {
+      ...t,
+      batchName,
+      scopeMemberCount: scopeMembers.length,
+      problems: (t.problems || []).map((p) => {
+        const completedBy = scopeMembers
+          .filter((m) => isProblemDoneByMember(t, p, m).done)
+          .map((m) => m.id);
+        return {
+          ...p,
+          completedBy,
+          completedCount: completedBy.length,
+        };
+      }),
+      allCompletedCount: scopeMembers.filter(
+        (m) =>
+          (t.problems || []).length > 0 &&
+          (t.problems || []).every((p) => isProblemDoneByMember(t, p, m).done)
+      ).length,
+    };
+  };
+
+  const todayTasks = todayTasksRaw
+    .filter((t) => canSeeAllBatches || !t.batchId || viewerBatchIds.has(t.batchId))
+    .map(enrichTask);
+
+  const todayTask = todayTasks[0] || null;
 
   return {
     settings,
     deadline,
     summary,
     todayTask,
+    todayTasks,
     members: ranked,
     batches,
-    groups,
+    groups: visibleGroups,
     squadDaily,
     squadHeatmap,
     recentActivity: recentActivity.slice(0, 30),

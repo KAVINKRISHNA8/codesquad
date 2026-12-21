@@ -238,6 +238,7 @@ export default function BatchesView({ state, currentUser, onStateChanged, onSele
   const [invTtlDays, setInvTtlDays] = useState(7);
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [latestInviteUrl, setLatestInviteUrl] = useState('');
+  const [addMemberSelection, setAddMemberSelection] = useState({});
 
   const memberMap = new Map(members.map((m) => [m.id, m]));
 
@@ -337,6 +338,23 @@ export default function BatchesView({ state, currentUser, onStateChanged, onSele
       const res = await api.deleteBatch(b.id);
       onStateChanged(res.state);
       showToast(`Deleted batch "${b.name}"`, 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleBatchMemberAction(batch, action, memberId) {
+    if (!memberId) return;
+    const memberName = memberMap.get(memberId)?.name || 'User';
+    try {
+      const res = await api.updateBatchMember(batch.id, action, memberId);
+      onStateChanged(res.state);
+      if (action === 'add') {
+        setAddMemberSelection((prev) => ({ ...prev, [batch.id]: '' }));
+        showToast(`Added ${memberName} to ${batch.name}`, 'success');
+      } else {
+        showToast(`Removed ${memberName} from ${batch.name}`, 'info');
+      }
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -680,39 +698,87 @@ export default function BatchesView({ state, currentUser, onStateChanged, onSele
                               ? `${m.computed.tasksCompletedCount}/${m.computed.tasksTotalCount}`
                               : `${m.computed?.todayTotal || 0}/${m.computed?.goal || 1}`;
                           return (
-                            <button
-                              type="button"
+                            <span
                               key={mid}
-                              onClick={() => onSelectMember && onSelectMember(m)}
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] transition hover:scale-[1.03] ${
+                              className={`inline-flex items-center gap-1 rounded-full border pl-2 pr-1 py-0.5 text-[11px] ${
                                 isSafe
-                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400'
-                                  : 'border-slate-700/80 bg-slate-950 text-slate-200 hover:border-slate-500'
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                                  : 'border-slate-700/80 bg-slate-950 text-slate-200'
                               }`}
-                              title="Click to view full member details"
                             >
-                              <span
-                                className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-bold text-slate-950"
-                                style={{ backgroundColor: m.color || '#10b981' }}
+                              <button
+                                type="button"
+                                onClick={() => onSelectMember && onSelectMember(m)}
+                                className="inline-flex items-center gap-1.5 py-0.5 hover:underline"
+                                title="Click to view full member details"
                               >
-                                {initials(m.name)}
-                              </span>
-                              <span className="font-medium">{m.name}</span>
-                              {m.leetcodeUsername && (
-                                <span className="font-mono text-[10px] text-amber-400/90">@{m.leetcodeUsername}</span>
+                                <span
+                                  className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-bold text-slate-950"
+                                  style={{ backgroundColor: m.color || '#10b981' }}
+                                >
+                                  {initials(m.name)}
+                                </span>
+                                <span className="font-medium">{m.name}</span>
+                                {m.leetcodeUsername && (
+                                  <span className="font-mono text-[10px] text-amber-400/90">@{m.leetcodeUsername}</span>
+                                )}
+                                <span
+                                  className={`rounded px-1 font-mono text-[10px] font-semibold ${
+                                    isSafe ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                                  }`}
+                                >
+                                  {progressLabel}
+                                </span>
+                              </button>
+                              {isOfficer && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleBatchMemberAction(b, 'remove', mid)}
+                                  className="ml-0.5 rounded-full p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition"
+                                  title={`Remove ${m.name} from ${b.name}`}
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
                               )}
-                              <span
-                                className={`rounded px-1 font-mono text-[10px] font-semibold ${
-                                  isSafe ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
-                                }`}
-                              >
-                                {progressLabel}
-                              </span>
-                            </button>
+                            </span>
                           );
                         })}
                       </div>
                     )}
+
+                    {/* Quick Add User to Batch (Officer & Admin) */}
+                    {isOfficer && (() => {
+                      const available = members.filter((m) => !(b.memberIds || []).includes(m.id));
+                      if (available.length === 0) return null;
+                      const pickedId = addMemberSelection[b.id] || '';
+                      return (
+                        <div className="flex items-center gap-2 pt-1">
+                          <select
+                            value={pickedId}
+                            onChange={(e) =>
+                              setAddMemberSelection((prev) => ({ ...prev, [b.id]: e.target.value }))
+                            }
+                            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                          >
+                            <option value="">+ Add user to {b.name}...</option>
+                            {available.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name}{m.leetcodeUsername ? ` (@${m.leetcodeUsername})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!pickedId}
+                            onClick={() => handleBatchMemberAction(b, 'add', pickedId)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-40 transition"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );
