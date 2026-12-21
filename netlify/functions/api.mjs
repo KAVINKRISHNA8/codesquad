@@ -1192,17 +1192,53 @@ export default async (req, context) => {
     }
 
     if (pathname === '/api/sync' && method === 'POST') {
-      const results = [];
-      for (const member of db.members) {
-        if (member.isDemo && !member.leetcodeUsername && !member.gfgUsername) continue;
-        try {
-          const r = await syncMemberLive(member, db.settings.timezone);
-          results.push(r);
-        } catch (err) {
-          results.push({ id: member.id, name: member.name, error: err?.message });
+      const body = await parseBody(req);
+      const isAuto = Boolean(body?.auto);
+      const now = Date.now();
+      const minIntervalMs = isAuto ? 90 * 1000 : 0;
+
+      const targets = db.members.filter((m) => {
+        if (m.isDemo && !m.leetcodeUsername && !m.gfgUsername) return false;
+        if (minIntervalMs > 0 && m.lastSyncedAt) {
+          const elapsed = now - new Date(m.lastSyncedAt).getTime();
+          if (elapsed < minIntervalMs) return false;
+        }
+        return true;
+      });
+
+      if (targets.length === 0) {
+        return Response.json({ results: [], skipped: true, state: enrichState(db) });
+      }
+
+      const results = await Promise.all(
+        targets.map(async (member) => {
+          try {
+            return await syncMemberLive(member, db.settings.timezone);
+          } catch (err) {
+            return { id: member.id, name: member.name, error: err?.message };
+          }
+        })
+      );
+
+      db.settings.lastAutoSyncAt = new Date().toISOString();
+
+      const enriched = enrichState(db);
+      if (enriched.todayTask && enriched.todayTask.problems.length > 0) {
+        for (const m of enriched.members) {
+          if (m.computed.tasksTotalCount > 0 && m.computed.tasksCompletedCount >= m.computed.tasksTotalCount) {
+            await recordAlert(db, {
+              type: 'safe',
+              title: `${m.name} completed all assigned tasks!`,
+              message: `Auto-detected ${m.computed.tasksCompletedCount}/${m.computed.tasksTotalCount} solved via LeetCode sync.`,
+              memberIds: [m.id],
+              memberNames: [m.name],
+              source: 'leetcode-auto',
+              dedupeKey: `${enriched.todayTask.dateKey}:task-done:${m.id}`,
+            });
+          }
         }
       }
-      db.settings.lastAutoSyncAt = new Date().toISOString();
+
       await evaluateScheduledAlerts(db);
       await writeDb(store, db);
       return Response.json({ results, state: enrichState(db) });

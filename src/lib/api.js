@@ -65,7 +65,7 @@ export const api = {
   updateMember: (id, payload) => request(`/api/members/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteMember: (id) => request(`/api/members/${id}`, { method: 'DELETE' }),
   syncMember: (id) => request(`/api/members/${id}/sync`, { method: 'POST' }),
-  syncAll: () => request('/api/sync', { method: 'POST' }),
+  syncAll: (payload = {}) => request('/api/sync', { method: 'POST', body: JSON.stringify(payload) }),
   logSolve: (payload) => request('/api/logs', { method: 'POST', body: JSON.stringify(payload) }),
   deleteLog: (id) => request(`/api/logs/${id}`, { method: 'DELETE' }),
   updateSettings: (payload) => request('/api/settings', { method: 'PATCH', body: JSON.stringify(payload) }),

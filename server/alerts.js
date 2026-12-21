@@ -77,7 +77,7 @@ export function parseProblemLink(rawUrl = '') {
   if (/leetcode\.com/i.test(url)) {
     platform = 'leetcode';
     const m = url.match(/leetcode\.com\/problems\/([^/?#]+)/i);
-    if (m) slug = m[1].toLowerCase();
+    if (m) slug = m[1].toLowerCase().replace(/\/+$/, '');
   } else if (/geeksforgeeks\.org/i.test(url)) {
     platform = 'gfg';
     const m = url.match(/geeksforgeeks\.org\/(?:problems|batch\/[^/]+\/track\/[^/]+\/problem)\/([^/?#]+)/i);
@@ -145,15 +145,20 @@ export function enrichState(db) {
     if (rawTodayTask && Array.isArray(rawTodayTask.problems)) {
       const lcSubs = member.leetcode?.recentSubmissions || [];
       for (const prob of rawTodayTask.problems) {
-        const manualDone = Array.isArray(rawTodayTask.completions?.[prob.id]) &&
+        const manualDone =
+          Array.isArray(rawTodayTask.completions?.[prob.id]) &&
           rawTodayTask.completions[prob.id].includes(member.id);
+        const targetSlug = String(prob.slug || '').toLowerCase().trim();
         const autoMatched =
           prob.platform === 'leetcode' &&
-          prob.slug &&
-          lcSubs.some((s) => String(s.slug || '').toLowerCase() === prob.slug.toLowerCase());
+          targetSlug &&
+          lcSubs.some((s) => {
+            const subSlug = String(s.slug || '').toLowerCase().trim();
+            return subSlug === targetSlug;
+          });
         if (manualDone || autoMatched) {
           completedTaskIds.push(prob.id);
-          if (autoMatched && !manualDone) autoMatchedTaskIds.push(prob.id);
+          if (autoMatched) autoMatchedTaskIds.push(prob.id);
         }
       }
     }

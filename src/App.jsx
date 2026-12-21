@@ -94,6 +94,20 @@ export default function App() {
           applyNewState(data, { checkAlerts: false });
           setCurrentUser(me?.user || null);
           setLoading(false);
+
+          // Automatically fetch live LeetCode / GFG status in background right on load
+          if (data?.members?.some((m) => !m.isDemo && (m.leetcodeUsername || m.gfgUsername))) {
+            setSyncingAll(true);
+            api
+              .syncAll({ auto: true })
+              .then((res) => {
+                if (mounted && res?.state) applyNewState(res.state, { checkAlerts: true });
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (mounted) setSyncingAll(false);
+              });
+          }
         }
       } catch (err) {
         if (mounted) {
@@ -112,6 +126,18 @@ export default function App() {
         // silent background poll error
       }
     }, 30000);
+
+    // Automatically re-fetch live LeetCode & GFG status every 2 minutes (server-throttled)
+    const autoSyncId = setInterval(async () => {
+      try {
+        const res = await api.syncAll({ auto: true });
+        if (mounted && !res.skipped && res.state) {
+          applyNewState(res.state, { checkAlerts: true });
+        }
+      } catch {
+        // silent auto-sync error
+      }
+    }, 2 * 60 * 1000);
 
     // Check URL for shareable ?invite=CODE
     const params = new URLSearchParams(window.location.search);
@@ -136,6 +162,7 @@ export default function App() {
     return () => {
       mounted = false;
       clearInterval(pollId);
+      clearInterval(autoSyncId);
     };
   }, [applyNewState]);
 

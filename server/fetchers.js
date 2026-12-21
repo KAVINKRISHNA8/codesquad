@@ -52,8 +52,22 @@ function computeStreakFromCalendar(calendar, timeZone = 'Asia/Kolkata') {
   return streak;
 }
 
+export function cleanLeetCodeHandle(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  const urlMatch = raw.match(/leetcode\.com\/(?:u\/)?([^/?#]+)/i);
+  return (urlMatch ? urlMatch[1] : raw).replace(/^@/, '').trim();
+}
+
+export function cleanGfgHandle(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  const urlMatch = raw.match(/geeksforgeeks\.org\/(?:user|profile)\/([^/?#]+)/i);
+  return (urlMatch ? urlMatch[1] : raw).replace(/^@/, '').trim();
+}
+
 export async function fetchLeetCodeStats(username, timeZone = 'Asia/Kolkata') {
-  const handle = String(username || '').trim();
+  const handle = cleanLeetCodeHandle(username);
   if (!handle) return { ok: false, skipped: true, message: 'No LeetCode username' };
 
   const query = `
@@ -76,7 +90,7 @@ export async function fetchLeetCodeStats(username, timeZone = 'Asia/Kolkata') {
           submissionCalendar
         }
       }
-      recentAcSubmissionList(username: $username, limit: 8) {
+      recentAcSubmissionList(username: $username, limit: 20) {
         title
         titleSlug
         timestamp
@@ -230,7 +244,7 @@ function parseGfgProfileHtml(html) {
 }
 
 export async function fetchGfgStats(username, existingGfg = null, timeZone = 'Asia/Kolkata') {
-  const handle = String(username || '').trim();
+  const handle = cleanGfgHandle(username);
   if (!handle) return { ok: false, skipped: true, message: 'No GeeksforGeeks username' };
 
   const today = getDateKey(new Date(), timeZone);

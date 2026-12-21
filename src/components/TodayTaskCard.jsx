@@ -380,7 +380,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
                         </span>
                         {isAuto && (
                           <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-300">
-                            Auto-synced ✓
+                            Fetched from LeetCode ✓
                           </span>
                         )}
                       </div>
