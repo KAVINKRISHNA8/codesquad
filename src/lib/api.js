@@ -1,17 +1,54 @@
+const TOKEN_KEY = 'codesquad_auth_token';
+
+export function getAuthToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function request(url, options = {}) {
+  const token = getAuthToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
 
 export const api = {
   getState: () => request('/api/state'),
+  // Auth & RBAC
+  me: () => request('/api/auth/me'),
+  setupAdmin: (payload) => request('/api/auth/setup-admin', { method: 'POST', body: JSON.stringify(payload) }),
+  login: (payload) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  listAccounts: () => request('/api/auth/accounts'),
+  createAccount: (payload) => request('/api/auth/accounts', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAccount: (id, payload) => request(`/api/auth/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteAccount: (id) => request(`/api/auth/accounts/${id}`, { method: 'DELETE' }),
+  // Squad
   addMember: (payload) => request('/api/members', { method: 'POST', body: JSON.stringify(payload) }),
   updateMember: (id, payload) => request(`/api/members/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteMember: (id) => request(`/api/members/${id}`, { method: 'DELETE' }),

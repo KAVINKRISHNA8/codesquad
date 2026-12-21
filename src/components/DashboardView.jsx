@@ -18,6 +18,7 @@ import {
   BellOff,
 } from 'lucide-react';
 import { formatRelativeTime, initials } from '../lib/notifications.js';
+import { ROLE_META, hasRole } from '../lib/roles.js';
 
 function formatCountdown(deadline, tickOffsetSec = 0) {
   const totalSec = (deadline.secondsRemaining || 0) - tickOffsetSec;
@@ -67,6 +68,7 @@ const STATUS_BADGE = {
 
 export default function DashboardView({
   state,
+  currentUser,
   tickOffsetSec,
   syncingIds,
   onSyncMember,
@@ -80,6 +82,8 @@ export default function DashboardView({
   const { summary, deadline, members, settings } = state;
   const cd = formatCountdown(deadline, tickOffsetSec);
   const behindMembers = members.filter((m) => m.computed.status !== 'safe' && m.alertsEnabled);
+  const isOfficer = hasRole(currentUser?.role, 'officer');
+  const isAdmin = hasRole(currentUser?.role, 'admin');
 
   return (
     <div className="space-y-6">
@@ -154,7 +158,7 @@ export default function DashboardView({
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {behindMembers.length > 0 && (
+              {behindMembers.length > 0 && isOfficer && (
                 <button
                   onClick={() => onNudge(null)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-amber-500/20 hover:bg-amber-400 transition"
@@ -232,13 +236,15 @@ export default function DashboardView({
             Ranked by today's solves, active streak, then total solved across LeetCode & GeeksforGeeks
           </p>
         </div>
-        <button
-          onClick={onOpenAdd}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Friend
-        </button>
+        {isOfficer && (
+          <button
+            onClick={onOpenAdd}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Friend
+          </button>
+        )}
       </div>
 
       {/* Empty State */}
@@ -269,6 +275,9 @@ export default function DashboardView({
             const lcMedPct = lc.totalSolved ? (lc.medium / lc.totalSolved) * 100 : 0;
             const lcHardPct = lc.totalSolved ? (lc.hard / lc.totalSolved) * 100 : 0;
             const isSyncing = syncingIds.has(m.id);
+            const roleMeta = ROLE_META[m.role] || ROLE_META.user;
+            const RoleIcon = roleMeta.icon;
+            const canLogForMember = isOfficer || (currentUser?.memberId && currentUser.memberId === m.id);
 
             return (
               <div
@@ -294,6 +303,12 @@ export default function DashboardView({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="truncate text-sm font-bold text-white sm:text-base">{m.name}</h3>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${roleMeta.badgeClasses}`}
+                          >
+                            <RoleIcon className="h-2.5 w-2.5" />
+                            {roleMeta.label}
+                          </span>
                           {m.isDemo && (
                             <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
                               DEMO
@@ -427,22 +442,26 @@ export default function DashboardView({
                   </span>
 
                   <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => onOpenLog(m)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
-                      title="Log a solved problem manually"
-                    >
-                      <Plus className="h-3 w-3" />
-                      Log
-                    </button>
-                    <button
-                      onClick={() => onNudge(m)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25 transition"
-                      title={`Send alert reminder to ${m.name}`}
-                    >
-                      <BellRing className="h-3 w-3" />
-                      Nudge
-                    </button>
+                    {canLogForMember && (
+                      <button
+                        onClick={() => onOpenLog(m)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+                        title="Log a solved problem manually"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Log
+                      </button>
+                    )}
+                    {isOfficer && (
+                      <button
+                        onClick={() => onNudge(m)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25 transition"
+                        title={`Send alert reminder to ${m.name}`}
+                      >
+                        <BellRing className="h-3 w-3" />
+                        Nudge
+                      </button>
+                    )}
                     <button
                       onClick={() => onSyncMember(m.id)}
                       disabled={isSyncing}
@@ -451,20 +470,24 @@ export default function DashboardView({
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                     </button>
-                    <button
-                      onClick={() => onEditMember(m)}
-                      className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition"
-                      title="Edit member"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      onClick={() => onDeleteMember(m)}
-                      className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300 transition"
-                      title="Remove member"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {isOfficer && (
+                      <button
+                        onClick={() => onEditMember(m)}
+                        className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition"
+                        title="Edit member"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <button
+                        onClick={() => onDeleteMember(m)}
+                        className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300 transition"
+                        title="Remove member (Admin only)"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

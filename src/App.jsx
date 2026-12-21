@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   BarChart3,
   Bell,
+  ShieldCheck,
   RefreshCw,
   Terminal,
   Sparkles,
@@ -11,8 +12,11 @@ import {
   AlertTriangle,
   Info,
   X,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
-import { api } from './lib/api.js';
+import { api, setAuthToken } from './lib/api.js';
+import { ROLE_META, hasRole } from './lib/roles.js';
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -21,20 +25,24 @@ import {
 import DashboardView from './components/DashboardView.jsx';
 import AnalyticsView from './components/AnalyticsView.jsx';
 import AlertsView from './components/AlertsView.jsx';
+import RolesView from './components/RolesView.jsx';
 import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
+import AuthModal from './components/AuthModal.jsx';
 
 export default function App() {
   const [state, setState] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('dashboard'); // 'dashboard' | 'analytics' | 'alerts'
+  const [tab, setTab] = useState('dashboard'); // 'dashboard' | 'analytics' | 'alerts' | 'roles'
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncingIds, setSyncingIds] = useState(new Set());
   const [tickOffsetSec, setTickOffsetSec] = useState(0);
   const [notificationPermission, setNotificationPermission] = useState(getNotificationPermission());
   const [toast, setToast] = useState(null);
 
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   const [logMember, setLogMember] = useState(null);
@@ -70,14 +78,15 @@ export default function App() {
     [showToast]
   );
 
-  // Initial load + periodic refresh every 30s
+  // Initial load + restore session + periodic refresh every 30s
   useEffect(() => {
     let mounted = true;
     async function load() {
       try {
-        const data = await api.getState();
+        const [data, me] = await Promise.all([api.getState(), api.me().catch(() => ({ user: null }))]);
         if (mounted) {
           applyNewState(data, { checkAlerts: false });
+          setCurrentUser(me?.user || null);
           setLoading(false);
         }
       } catch (err) {
@@ -112,6 +121,27 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
+  async function handleLogin(credentials) {
+    const res = await api.login(credentials);
+    setAuthToken(res.token);
+    setCurrentUser(res.user);
+    showToast(`Signed in as ${res.user.displayName} (${res.user.role.toUpperCase()})`, 'success');
+  }
+
+  async function handleSetupAdmin(payload) {
+    const res = await api.setupAdmin(payload);
+    setAuthToken(res.token);
+    setCurrentUser(res.user);
+    applyNewState(res.state);
+    showToast(`Admin account "${res.user.username}" created! You have full access.`, 'success');
+  }
+
+  function handleLogout() {
+    setAuthToken('');
+    setCurrentUser(null);
+    showToast('Signed out (now viewing as Guest)', 'info');
+  }
+
   async function handleSyncAll() {
     setSyncingAll(true);
     try {
@@ -134,7 +164,10 @@ export default function App() {
       const parts = [];
       if (res.result?.leetcode) parts.push(res.result.leetcode.ok ? 'LC ✓' : 'LC failed');
       if (res.result?.gfg) parts.push(res.result.gfg.ok ? 'GFG ✓' : 'GFG unavailable');
-      showToast(`${res.result?.name}: ${parts.join(' · ') || 'Done'}`, res.result?.leetcode?.ok || res.result?.gfg?.ok ? 'success' : 'warning');
+      showToast(
+        `${res.result?.name}: ${parts.join(' · ') || 'Done'}`,
+        res.result?.leetcode?.ok || res.result?.gfg?.ok ? 'success' : 'warning'
+      );
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -275,20 +308,31 @@ export default function App() {
       ? `${behind.map((m) => m.name).join(', ')} still need to finish today's problems!`
       : 'Everyone hit today’s goal — alert system is working great!';
     const shown = showBrowserNotification('CodeSquad Alert Test', msg, { playSound: true });
-    showToast(shown ? 'Test browser notification & chime sent!' : 'Chime played! Enable browser notifications for system popups.', 'info');
+    showToast(
+      shown ? 'Test browser notification & chime sent!' : 'Chime played! Enable browser notifications for system popups.',
+      'info'
+    );
   }
 
   async function handleClearDemo() {
     if (!window.confirm('Remove the sample demo profiles so you can add your real squad?')) return;
-    const res = await api.clearDemo();
-    applyNewState(res.state);
-    showToast('Demo data cleared — add your friends now!', 'success');
+    try {
+      const res = await api.clearDemo();
+      applyNewState(res.state);
+      showToast('Demo data cleared — add your friends now!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   }
 
   async function handleRestoreDemo() {
-    const res = await api.restoreDemo();
-    applyNewState(res.state);
-    showToast('Sample demo profiles restored', 'info');
+    try {
+      const res = await api.restoreDemo();
+      applyNewState(res.state);
+      showToast('Sample demo profiles restored', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   }
 
   if (loading) {
@@ -321,6 +365,9 @@ export default function App() {
   }
 
   const riskBadgeCount = state.members.filter((m) => m.computed.status === 'risk' || m.computed.status === 'missed').length;
+  const isAdmin = hasRole(currentUser?.role, 'admin');
+  const userRoleMeta = currentUser ? ROLE_META[currentUser.role] : null;
+  const UserRoleIcon = userRoleMeta?.icon || LogIn;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -344,6 +391,7 @@ export default function App() {
               { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
+              { id: 'roles', label: 'Roles', icon: ShieldCheck, dot: state.authMeta?.needsAdminSetup },
             ].map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -351,7 +399,7 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                     active ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -362,19 +410,57 @@ export default function App() {
                       {item.badge}
                     </span>
                   )}
+                  {item.dot && (
+                    <span className="h-2 w-2 rounded-full bg-purple-400" title="Set up Admin account" />
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          <button
-            onClick={handleSyncAll}
-            disabled={syncingAll}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60 transition"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${syncingAll ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{syncingAll ? 'Syncing...' : 'Sync All'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleSyncAll}
+              disabled={syncingAll}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60 transition sm:px-3"
+              title="Sync All"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${syncingAll ? 'animate-spin' : ''}`} />
+              <span className="hidden md:inline">{syncingAll ? 'Syncing...' : 'Sync'}</span>
+            </button>
+
+            {currentUser ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setTab('roles')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${userRoleMeta.pillClasses}`}
+                  title={`Signed in as @${currentUser.username}`}
+                >
+                  <UserRoleIcon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{userRoleMeta.label}</span>
+                </button>
+                <button
+                  onClick={handleLogout}
+                  className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                  title="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setAuthModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-950 transition ${
+                  state.authMeta?.needsAdminSetup
+                    ? 'bg-purple-400 hover:bg-purple-300'
+                    : 'bg-emerald-500 hover:bg-emerald-400'
+                }`}
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{state.authMeta?.needsAdminSetup ? 'Set Up Admin' : 'Sign In'}</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -385,20 +471,25 @@ export default function App() {
             <div className="flex items-center gap-2 text-indigo-200">
               <Sparkles className="h-4 w-4 shrink-0 text-indigo-400" />
               <span>
-                Showing <strong>sample demo friends</strong> so you can preview the dashboard & alerts. Add your real LeetCode & GeeksforGeeks handles anytime!
+                Showing <strong>sample demo friends</strong> with example <strong>Admin / Officer / User</strong> roles.
+                {isAdmin
+                  ? ' Clear them whenever you’re ready to add your real squad!'
+                  : ' Sign in as Admin to clear demo data and manage roles.'}
               </span>
             </div>
-            <button
-              onClick={handleClearDemo}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/30 transition"
-            >
-              <Trash2 className="h-3 w-3" />
-              Clear Demo Data
-            </button>
+            {isAdmin && (
+              <button
+                onClick={handleClearDemo}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/30 transition"
+              >
+                <Trash2 className="h-3 w-3" />
+                Clear Demo Data
+              </button>
+            )}
           </div>
         )}
 
-        {!state.summary.hasDemoData && state.members.length === 0 && (
+        {!state.summary.hasDemoData && state.members.length === 0 && isAdmin && (
           <div className="flex justify-end">
             <button
               onClick={handleRestoreDemo}
@@ -413,6 +504,7 @@ export default function App() {
         {tab === 'dashboard' && (
           <DashboardView
             state={state}
+            currentUser={currentUser}
             tickOffsetSec={tickOffsetSec}
             syncingIds={syncingIds}
             onSyncMember={handleSyncMember}
@@ -431,11 +523,14 @@ export default function App() {
           />
         )}
 
-        {tab === 'analytics' && <AnalyticsView state={state} onDeleteLog={handleDeleteLog} />}
+        {tab === 'analytics' && (
+          <AnalyticsView state={state} currentUser={currentUser} onDeleteLog={handleDeleteLog} />
+        )}
 
         {tab === 'alerts' && (
           <AlertsView
             state={state}
+            currentUser={currentUser}
             notificationPermission={notificationPermission}
             onEnableNotifications={handleEnableNotifications}
             onTestAlert={handleTestAlert}
@@ -443,11 +538,32 @@ export default function App() {
             onToggleMemberAlert={handleToggleMemberAlert}
             onTriggerAlert={handleTriggerAlert}
             onClearAlerts={handleClearAlerts}
+            onOpenAuth={() => setAuthModalOpen(true)}
+          />
+        )}
+
+        {tab === 'roles' && (
+          <RolesView
+            state={state}
+            currentUser={currentUser}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onLogout={handleLogout}
+            onAccountsChanged={(nextState) => applyNewState(nextState)}
+            showToast={showToast}
           />
         )}
       </main>
 
       {/* Modals */}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        needsAdminSetup={Boolean(state.authMeta?.needsAdminSetup)}
+        members={state.members}
+        onLogin={handleLogin}
+        onSetupAdmin={handleSetupAdmin}
+      />
+
       <MemberModal
         open={memberModalOpen}
         onClose={() => {
@@ -457,6 +573,7 @@ export default function App() {
         onSave={handleSaveMember}
         initialMember={editingMember}
         defaultGoal={state.settings.dailyGoal}
+        canEditRole={isAdmin}
       />
 
       <LogSolveModal

@@ -14,6 +14,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { formatRelativeTime } from '../lib/notifications.js';
+import { hasRole } from '../lib/roles.js';
 
 const TIMEZONES = [
   'Asia/Kolkata',
@@ -27,6 +28,7 @@ const TIMEZONES = [
 
 export default function AlertsView({
   state,
+  currentUser,
   notificationPermission,
   onEnableNotifications,
   onTestAlert,
@@ -34,8 +36,11 @@ export default function AlertsView({
   onToggleMemberAlert,
   onTriggerAlert,
   onClearAlerts,
+  onOpenAuth,
 }) {
   const { settings, members, alerts, deadline } = state;
+  const isAdmin = hasRole(currentUser?.role, 'admin');
+  const isOfficer = hasRole(currentUser?.role, 'officer');
 
   const [form, setForm] = useState({
     squadName: settings.squadName || 'CodeSquad',
@@ -280,12 +285,21 @@ export default function AlertsView({
 
           <button
             type="submit"
-            disabled={saving}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 transition"
+            disabled={saving || !isAdmin}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : savedFlag ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
-            {savedFlag ? 'Settings Saved!' : 'Save Alert Rules'}
+            {!isAdmin ? 'Admin Role Required to Save' : savedFlag ? 'Settings Saved!' : 'Save Alert Rules'}
           </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="w-full text-center text-[11px] font-medium text-purple-300 hover:text-purple-200 underline underline-offset-2"
+            >
+              Sign in as Admin to edit global rules
+            </button>
+          )}
         </form>
 
         {/* Send Manual Alert + Per-Friend Rules */}
@@ -325,10 +339,11 @@ export default function AlertsView({
             </div>
             <button
               type="submit"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition"
+              disabled={!isOfficer}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition"
             >
               <BellRing className="h-3.5 w-3.5" />
-              Trigger Alert Now
+              {isOfficer ? 'Trigger Alert Now' : 'Officer / Admin Required'}
             </button>
           </form>
 
@@ -359,8 +374,9 @@ export default function AlertsView({
                     <input
                       type="checkbox"
                       checked={m.alertsEnabled !== false}
+                      disabled={!isOfficer}
                       onChange={(e) => onToggleMemberAlert(m.id, e.target.checked)}
-                      className="h-4 w-4 accent-emerald-500"
+                      className="h-4 w-4 accent-emerald-500 disabled:opacity-50"
                     />
                   </label>
                 ))}
@@ -377,7 +393,7 @@ export default function AlertsView({
             <h3 className="text-base font-semibold text-white">Alert History</h3>
             <p className="text-xs text-slate-400">Recent reminders, streak warnings, and completed goals</p>
           </div>
-          {alerts.length > 0 && (
+          {alerts.length > 0 && isAdmin && (
             <button
               onClick={onClearAlerts}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:border-rose-500/50 hover:text-rose-300 transition"

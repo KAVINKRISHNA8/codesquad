@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getDateKey, shiftDateKey, saveDb } from './store.js';
+import { getAuthMeta, normalizeRole, PERMISSION_MATRIX } from './auth.js';
 
 function getLocalClock(date = new Date(), timeZone = 'Asia/Kolkata') {
   try {
@@ -149,6 +150,7 @@ export function enrichState(db) {
 
     return {
       ...member,
+      role: normalizeRole(member.role),
       computed: {
         goal,
         todayLeetCode,
@@ -278,6 +280,8 @@ export function enrichState(db) {
     recentActivity: recentActivity.slice(0, 30),
     alerts: (db.alerts || []).slice(0, 60),
     manualLogs: (db.manualLogs || []).slice(-100).reverse(),
+    authMeta: getAuthMeta(db),
+    permissionMatrix: PERMISSION_MATRIX,
   };
 }
 

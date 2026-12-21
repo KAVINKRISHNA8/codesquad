@@ -12,8 +12,10 @@ import {
 import { ExternalLink, Trash2, Activity } from 'lucide-react';
 import Heatmap from './Heatmap.jsx';
 import { formatRelativeTime } from '../lib/notifications.js';
+import { hasRole } from '../lib/roles.js';
 
-export default function AnalyticsView({ state, onDeleteLog }) {
+export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
+  const isOfficer = hasRole(currentUser?.role, 'officer');
   const { members, squadDaily, squadHeatmap, recentActivity } = state;
   const [chartMode, setChartMode] = useState('platform'); // 'platform' | 'member'
   const [heatmapTarget, setHeatmapTarget] = useState('squad');
@@ -228,7 +230,7 @@ export default function AnalyticsView({ state, onDeleteLog }) {
                   <span className="font-mono text-[11px] text-slate-500">
                     {formatRelativeTime(item.timestamp)}
                   </span>
-                  {item.isManual && item.logId && (
+                  {item.isManual && item.logId && (isOfficer || (currentUser?.memberId && currentUser.memberId === item.memberId)) && (
                     <button
                       onClick={() => onDeleteLog(item.logId)}
                       className="rounded p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-300 transition"

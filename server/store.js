@@ -46,6 +46,7 @@ export function createDemoData(timeZone = 'Asia/Kolkata') {
     {
       id: 'demo-arjun',
       name: 'Arjun Nair',
+      role: 'admin',
       color: '#10b981',
       leetcodeUsername: 'arjun_codes',
       gfgUsername: 'arjunnair_gfg',
@@ -101,6 +102,7 @@ export function createDemoData(timeZone = 'Asia/Kolkata') {
     {
       id: 'demo-priya',
       name: 'Priya Menon',
+      role: 'officer',
       color: '#6366f1',
       leetcodeUsername: 'priya_dev',
       gfgUsername: 'priyamenon',
@@ -153,6 +155,7 @@ export function createDemoData(timeZone = 'Asia/Kolkata') {
     {
       id: 'demo-rohan',
       name: 'Rohan Verma',
+      role: 'user',
       color: '#f59e0b',
       leetcodeUsername: 'rohan_v',
       gfgUsername: 'rohanverma_dsa',
@@ -204,6 +207,7 @@ export function createDemoData(timeZone = 'Asia/Kolkata') {
     {
       id: 'demo-sneha',
       name: 'Sneha Kulkarni',
+      role: 'user',
       color: '#ec4899',
       leetcodeUsername: 'sneha_k',
       gfgUsername: 'snehakulkarni',
@@ -304,6 +308,10 @@ function defaultState() {
     manualLogs: [],
     alerts,
     deliveredDedupeKeys: [],
+    auth: {
+      secret: crypto.randomBytes(32).toString('hex'),
+      accounts: [],
+    },
   };
 }
 
@@ -324,6 +332,13 @@ export function loadDb() {
         manualLogs: Array.isArray(parsed.manualLogs) ? parsed.manualLogs : [],
         alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
         deliveredDedupeKeys: Array.isArray(parsed.deliveredDedupeKeys) ? parsed.deliveredDedupeKeys : [],
+        auth:
+          parsed.auth && typeof parsed.auth === 'object'
+            ? {
+                secret: parsed.auth.secret || fallback.auth.secret,
+                accounts: Array.isArray(parsed.auth.accounts) ? parsed.auth.accounts : [],
+              }
+            : fallback.auth,
       };
       return cache;
     }
@@ -349,6 +364,7 @@ export function saveDb(data = cache) {
 
 export function createEmptyMember({
   name,
+  role = 'user',
   leetcodeUsername = '',
   gfgUsername = '',
   color = '#10b981',
@@ -356,9 +372,11 @@ export function createEmptyMember({
   alertsEnabled = true,
   customNote = '',
 }) {
+  const safeRole = ['admin', 'officer', 'user'].includes(role) ? role : 'user';
   return {
     id: crypto.randomUUID(),
     name: String(name || '').trim(),
+    role: safeRole,
     color,
     leetcodeUsername: String(leetcodeUsername || '').trim(),
     gfgUsername: String(gfgUsername || '').trim(),

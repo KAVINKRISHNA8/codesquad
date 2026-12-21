@@ -3,6 +3,20 @@ import { getStore } from '@netlify/blobs';
 import { createDemoData, createEmptyMember, getDateKey } from '../../server/store.js';
 import { syncMemberLive } from '../../server/fetchers.js';
 import { enrichState, evaluateScheduledAlerts, recordAlert } from '../../server/alerts.js';
+import {
+  ensureAuthState,
+  verifyPassword,
+  hashPassword,
+  signSessionToken,
+  verifySessionToken,
+  extractBearerToken,
+  sanitizeAccount,
+  getAuthMeta,
+  createAccountRecord,
+  hasRole,
+  normalizeRole,
+  canEditMemberLog,
+} from '../../server/auth.js';
 
 const STATE_KEY = 'db-v1';
 
@@ -27,6 +41,10 @@ function buildInitialState() {
     manualLogs: [],
     alerts,
     deliveredDedupeKeys: [],
+    auth: {
+      secret: crypto.randomBytes(32).toString('hex'),
+      accounts: [],
+    },
   };
 }
 
@@ -37,11 +55,12 @@ function openStore(context) {
 }
 
 async function readDb(store) {
+  let db = null;
   try {
     const existing = await store.get(STATE_KEY, { type: 'json' });
     if (existing && typeof existing === 'object') {
       const fallback = buildInitialState();
-      return {
+      db = {
         ...fallback,
         ...existing,
         settings: { ...fallback.settings, ...(existing.settings || {}) },
@@ -49,14 +68,24 @@ async function readDb(store) {
         manualLogs: Array.isArray(existing.manualLogs) ? existing.manualLogs : [],
         alerts: Array.isArray(existing.alerts) ? existing.alerts : [],
         deliveredDedupeKeys: Array.isArray(existing.deliveredDedupeKeys) ? existing.deliveredDedupeKeys : [],
+        auth:
+          existing.auth && typeof existing.auth === 'object'
+            ? {
+                secret: existing.auth.secret || fallback.auth.secret,
+                accounts: Array.isArray(existing.auth.accounts) ? existing.auth.accounts : [],
+              }
+            : fallback.auth,
       };
     }
   } catch (err) {
     console.error('[netlify-api] Failed to read blob state:', err?.message);
   }
-  const initial = buildInitialState();
-  await store.setJSON(STATE_KEY, initial);
-  return initial;
+  if (!db) {
+    db = buildInitialState();
+    await store.setJSON(STATE_KEY, db);
+  }
+  ensureAuthState(db);
+  return db;
 }
 
 async function writeDb(store, db) {
@@ -71,12 +100,21 @@ async function parseBody(req) {
   }
 }
 
+function checkRole(user, minRole) {
+  if (!user) {
+    return Response.json({ error: `Sign in required (${minRole} role or higher)` }, { status: 401 });
+  }
+  if (!hasRole(user.role, minRole)) {
+    return Response.json({ error: `Forbidden: requires ${minRole} role (you are ${user.role})` }, { status: 403 });
+  }
+  return null;
+}
+
 export default async (req, context) => {
   const url = new URL(req.url);
   const method = req.method.toUpperCase();
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
-  // Health check (no blob roundtrip needed)
   if (pathname === '/api/health' && method === 'GET') {
     return Response.json({
       ok: true,
@@ -87,17 +125,155 @@ export default async (req, context) => {
 
   const store = openStore(context);
   const db = await readDb(store);
+  const token = extractBearerToken(req.headers.get('authorization'));
+  const user = token ? verifySessionToken(db, token) : null;
 
   try {
-    // GET /api/state
+    // GET /api/state (public read-only, never leaks secrets)
     if (pathname === '/api/state' && method === 'GET') {
       return Response.json(enrichState(db));
     }
 
-    // POST /api/members
-    if (pathname === '/api/members' && method === 'POST') {
+    // ───────── AUTH & ROLES ─────────
+
+    if (pathname === '/api/auth/me' && method === 'GET') {
+      return Response.json({ user: user || null, authMeta: getAuthMeta(db) });
+    }
+
+    if (pathname === '/api/auth/setup-admin' && method === 'POST') {
+      if (!getAuthMeta(db).needsAdminSetup) {
+        return Response.json({ error: 'Admin account already exists. Please sign in.' }, { status: 403 });
+      }
       const body = await parseBody(req);
-      const { name, leetcodeUsername, gfgUsername, color, dailyGoalOverride, alertsEnabled, customNote } = body;
+      try {
+        const account = createAccountRecord(db, {
+          username: body.username,
+          displayName: body.displayName,
+          password: body.password,
+          role: 'admin',
+          memberId: body.memberId || null,
+        });
+        await writeDb(store, db);
+        const newToken = signSessionToken(db, account);
+        return Response.json(
+          { token: newToken, user: sanitizeAccount(account), authMeta: getAuthMeta(db), state: enrichState(db) },
+          { status: 201 }
+        );
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 400 });
+      }
+    }
+
+    if (pathname === '/api/auth/login' && method === 'POST') {
+      const body = await parseBody(req);
+      const auth = ensureAuthState(db);
+      const cleanUsername = String(body.username || '').trim().toLowerCase();
+      const account = auth.accounts.find((a) => a.username === cleanUsername);
+      if (!account || !verifyPassword(body.password, account.passwordSalt, account.passwordHash)) {
+        return Response.json({ error: 'Invalid username or password' }, { status: 401 });
+      }
+      // Persist secret if it was newly generated during readDb
+      await writeDb(store, db);
+      const newToken = signSessionToken(db, account);
+      return Response.json({ token: newToken, user: sanitizeAccount(account), authMeta: getAuthMeta(db) });
+    }
+
+    if (pathname === '/api/auth/accounts' && method === 'GET') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      return Response.json({ accounts: ensureAuthState(db).accounts.map(sanitizeAccount) });
+    }
+
+    if (pathname === '/api/auth/accounts' && method === 'POST') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const body = await parseBody(req);
+      try {
+        const account = createAccountRecord(db, body);
+        await writeDb(store, db);
+        return Response.json(
+          {
+            account: sanitizeAccount(account),
+            accounts: ensureAuthState(db).accounts.map(sanitizeAccount),
+            state: enrichState(db),
+          },
+          { status: 201 }
+        );
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 400 });
+      }
+    }
+
+    const accountMatch = pathname.match(/^\/api\/auth\/accounts\/([^/]+)$/);
+    if (accountMatch && method === 'PATCH') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const id = decodeURIComponent(accountMatch[1]);
+      const auth = ensureAuthState(db);
+      const account = auth.accounts.find((a) => a.id === id);
+      if (!account) return Response.json({ error: 'Account not found' }, { status: 404 });
+
+      const body = await parseBody(req);
+      if (body.role !== undefined) {
+        const nextRole = normalizeRole(body.role);
+        const otherAdmins = auth.accounts.filter((a) => a.id !== account.id && a.role === 'admin');
+        if (account.role === 'admin' && nextRole !== 'admin' && otherAdmins.length === 0) {
+          return Response.json({ error: 'Cannot demote the last remaining Admin account' }, { status: 400 });
+        }
+        account.role = nextRole;
+      }
+      if (typeof body.displayName === 'string' && body.displayName.trim()) {
+        account.displayName = body.displayName.trim().slice(0, 48);
+      }
+      if (body.memberId !== undefined) {
+        account.memberId = body.memberId || null;
+      }
+      if (body.password) {
+        if (String(body.password).length < 4) {
+          return Response.json({ error: 'Password must be at least 4 characters' }, { status: 400 });
+        }
+        const { salt, hash } = hashPassword(body.password);
+        account.passwordSalt = salt;
+        account.passwordHash = hash;
+      }
+      if (account.memberId) {
+        const linked = db.members.find((m) => m.id === account.memberId);
+        if (linked) linked.role = account.role;
+      }
+      await writeDb(store, db);
+      return Response.json({
+        account: sanitizeAccount(account),
+        accounts: auth.accounts.map(sanitizeAccount),
+        state: enrichState(db),
+      });
+    }
+
+    if (accountMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const id = decodeURIComponent(accountMatch[1]);
+      const auth = ensureAuthState(db);
+      const target = auth.accounts.find((a) => a.id === id);
+      if (!target) return Response.json({ error: 'Account not found' }, { status: 404 });
+      if (target.id === user.id) {
+        return Response.json({ error: 'Cannot delete your own active Admin account' }, { status: 400 });
+      }
+      const otherAdmins = auth.accounts.filter((a) => a.id !== target.id && a.role === 'admin');
+      if (target.role === 'admin' && otherAdmins.length === 0) {
+        return Response.json({ error: 'Cannot delete the last Admin account' }, { status: 400 });
+      }
+      auth.accounts = auth.accounts.filter((a) => a.id !== id);
+      await writeDb(store, db);
+      return Response.json({ accounts: auth.accounts.map(sanitizeAccount), state: enrichState(db) });
+    }
+
+    // ───────── SQUAD MEMBERS ─────────
+
+    if (pathname === '/api/members' && method === 'POST') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      const body = await parseBody(req);
+      const { name, role, leetcodeUsername, gfgUsername, color, dailyGoalOverride, alertsEnabled, customNote } = body;
       if (!name || !String(name).trim()) {
         return Response.json({ error: 'Name is required' }, { status: 400 });
       }
@@ -105,8 +281,12 @@ export default async (req, context) => {
         return Response.json({ error: 'Provide at least a LeetCode or GeeksforGeeks username' }, { status: 400 });
       }
 
+      const requestedRole = normalizeRole(role);
+      const safeRole = requestedRole === 'admin' && user.role !== 'admin' ? 'user' : requestedRole;
+
       const member = createEmptyMember({
         name,
+        role: safeRole,
         leetcodeUsername,
         gfgUsername,
         color,
@@ -127,9 +307,10 @@ export default async (req, context) => {
       return Response.json({ memberId: member.id, syncResult, state: enrichState(db) }, { status: 201 });
     }
 
-    // PATCH /api/members/:id
     const memberMatch = pathname.match(/^\/api\/members\/([^/]+)$/);
     if (memberMatch && method === 'PATCH') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
       const id = decodeURIComponent(memberMatch[1]);
       const member = db.members.find((m) => m.id === id);
       if (!member) return Response.json({ error: 'Member not found' }, { status: 404 });
@@ -141,6 +322,12 @@ export default async (req, context) => {
           member[key] = typeof body[key] === 'string' ? body[key].trim() : body[key];
         }
       }
+      if (body.role !== undefined) {
+        if (user.role !== 'admin') {
+          return Response.json({ error: 'Only Admin can change member roles' }, { status: 403 });
+        }
+        member.role = normalizeRole(body.role);
+      }
       if (body.dailyGoalOverride !== undefined) {
         const val = body.dailyGoalOverride;
         member.dailyGoalOverride = val === '' || val === null || Number(val) <= 0 ? null : Number(val);
@@ -150,8 +337,9 @@ export default async (req, context) => {
       return Response.json({ state: enrichState(db) });
     }
 
-    // DELETE /api/members/:id
     if (memberMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
       const id = decodeURIComponent(memberMatch[1]);
       const before = db.members.length;
       db.members = db.members.filter((m) => m.id !== id);
@@ -161,7 +349,6 @@ export default async (req, context) => {
       return Response.json({ state: enrichState(db) });
     }
 
-    // POST /api/members/:id/sync
     const syncMemberMatch = pathname.match(/^\/api\/members\/([^/]+)\/sync$/);
     if (syncMemberMatch && method === 'POST') {
       const id = decodeURIComponent(syncMemberMatch[1]);
@@ -174,7 +361,6 @@ export default async (req, context) => {
       return Response.json({ result, state: enrichState(db) });
     }
 
-    // POST /api/sync
     if (pathname === '/api/sync' && method === 'POST') {
       const results = [];
       for (const member of db.members) {
@@ -192,10 +378,22 @@ export default async (req, context) => {
       return Response.json({ results, state: enrichState(db) });
     }
 
-    // POST /api/logs
     if (pathname === '/api/logs' && method === 'POST') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
       const body = await parseBody(req);
       const { memberId, platform = 'leetcode', title = '', difficulty = 'Medium' } = body;
+      if (!canEditMemberLog(user, memberId)) {
+        return Response.json(
+          {
+            error: user.memberId
+              ? 'Users can only log solves for their own linked profile'
+              : 'Link this User account to a member card (or ask an Officer/Admin)',
+          },
+          { status: 403 }
+        );
+      }
+
       const member = db.members.find((m) => m.id === memberId);
       if (!member) return Response.json({ error: 'Member not found' }, { status: 404 });
 
@@ -203,6 +401,7 @@ export default async (req, context) => {
       const log = {
         id: crypto.randomUUID(),
         memberId,
+        createdByAccountId: user.id,
         platform: ['leetcode', 'gfg', 'other'].includes(platform) ? platform : 'other',
         title:
           String(title || '').trim() ||
@@ -233,17 +432,24 @@ export default async (req, context) => {
       return Response.json({ log, state: enrichState(db) }, { status: 201 });
     }
 
-    // DELETE /api/logs/:id
     const logMatch = pathname.match(/^\/api\/logs\/([^/]+)$/);
     if (logMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
       const id = decodeURIComponent(logMatch[1]);
+      const log = db.manualLogs.find((l) => l.id === id);
+      if (!log) return Response.json({ error: 'Log not found' }, { status: 404 });
+      if (!hasRole(user.role, 'officer') && log.createdByAccountId !== user.id && log.memberId !== user.memberId) {
+        return Response.json({ error: 'Only Officers/Admins or the log owner can delete this log' }, { status: 403 });
+      }
       db.manualLogs = db.manualLogs.filter((l) => l.id !== id);
       await writeDb(store, db);
       return Response.json({ state: enrichState(db) });
     }
 
-    // PATCH /api/settings
     if (pathname === '/api/settings' && method === 'PATCH') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
       const body = await parseBody(req);
       const s = db.settings;
       if (typeof body.squadName === 'string' && body.squadName.trim()) s.squadName = body.squadName.trim().slice(0, 48);
@@ -262,8 +468,9 @@ export default async (req, context) => {
       return Response.json({ state: enrichState(db) });
     }
 
-    // POST /api/alerts/trigger
     if (pathname === '/api/alerts/trigger' && method === 'POST') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
       const body = await parseBody(req);
       const { memberId = null, message = '' } = body;
       const enriched = enrichState(db);
@@ -292,22 +499,24 @@ export default async (req, context) => {
         message: finalMsg,
         memberIds: targets.map((m) => m.id),
         memberNames: names,
-        source: 'manual',
+        source: user.username,
       });
 
       await writeDb(store, db);
       return Response.json({ alert: entry, state: enrichState(db) }, { status: 201 });
     }
 
-    // POST /api/alerts/clear
     if (pathname === '/api/alerts/clear' && method === 'POST') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
       db.alerts = [];
       await writeDb(store, db);
       return Response.json({ state: enrichState(db) });
     }
 
-    // POST /api/demo/clear
     if (pathname === '/api/demo/clear' && method === 'POST') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
       db.members = db.members.filter((m) => !m.isDemo);
       db.alerts = db.alerts.filter((a) => a.source !== 'demo');
       db.deliveredDedupeKeys = [];
@@ -315,8 +524,9 @@ export default async (req, context) => {
       return Response.json({ state: enrichState(db) });
     }
 
-    // POST /api/demo/restore
     if (pathname === '/api/demo/restore' && method === 'POST') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
       const { members, alerts } = createDemoData(db.settings.timezone);
       const existingIds = new Set(db.members.map((m) => m.id));
       for (const m of members) {

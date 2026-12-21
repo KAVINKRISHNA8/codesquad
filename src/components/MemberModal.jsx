@@ -12,8 +12,9 @@ const COLORS = [
   '#3b82f6', // blue
 ];
 
-export default function MemberModal({ open, onClose, onSave, initialMember = null, defaultGoal = 2 }) {
+export default function MemberModal({ open, onClose, onSave, initialMember = null, defaultGoal = 2, canEditRole = false }) {
   const [name, setName] = useState('');
+  const [role, setRole] = useState('user');
   const [leetcodeUsername, setLeetcodeUsername] = useState('');
   const [gfgUsername, setGfgUsername] = useState('');
   const [color, setColor] = useState(COLORS[0]);
@@ -27,6 +28,7 @@ export default function MemberModal({ open, onClose, onSave, initialMember = nul
     if (open) {
       if (initialMember) {
         setName(initialMember.name || '');
+        setRole(initialMember.role || 'user');
         setLeetcodeUsername(initialMember.leetcodeUsername || '');
         setGfgUsername(initialMember.gfgUsername || '');
         setColor(initialMember.color || COLORS[0]);
@@ -35,6 +37,7 @@ export default function MemberModal({ open, onClose, onSave, initialMember = nul
         setCustomNote(initialMember.customNote || '');
       } else {
         setName('');
+        setRole('user');
         setLeetcodeUsername('');
         setGfgUsername('');
         setColor(COLORS[Math.floor(Math.random() * COLORS.length)]);
@@ -60,6 +63,7 @@ export default function MemberModal({ open, onClose, onSave, initialMember = nul
     try {
       await onSave({
         name: name.trim(),
+        ...(canEditRole ? { role } : {}),
         leetcodeUsername: leetcodeUsername.trim(),
         gfgUsername: gfgUsername.trim(),
         color,
@@ -108,6 +112,21 @@ export default function MemberModal({ open, onClose, onSave, initialMember = nul
               autoFocus
             />
           </div>
+
+          {canEditRole && (
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-purple-300">Squad Role</label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-purple-500 focus:outline-none"
+              >
+                <option value="user">User — View & log own solves</option>
+                <option value="officer">Officer — Add/edit friends & send alerts</option>
+                <option value="admin">Admin — Full squad & role control</option>
+              </select>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
