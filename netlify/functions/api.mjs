@@ -1452,7 +1452,7 @@ export default async (req, context) => {
     }
 
     if (pathname === '/api/settings' && method === 'PATCH') {
-      const denied = checkRole(user, 'admin');
+      const denied = checkRole(user, 'officer');
       if (denied) return denied;
       const body = await parseBody(req);
       const s = db.settings;
@@ -1466,7 +1466,7 @@ export default async (req, context) => {
       if (typeof body.soundAlertsEnabled === 'boolean') s.soundAlertsEnabled = body.soundAlertsEnabled;
       if (typeof body.webhookUrl === 'string') s.webhookUrl = body.webhookUrl.trim();
       if (typeof body.webhookEnabled === 'boolean') s.webhookEnabled = body.webhookEnabled;
-      if (typeof body.adminApprovalEmail === 'string' && body.adminApprovalEmail.includes('@')) {
+      if (user?.role === 'admin' && typeof body.adminApprovalEmail === 'string' && body.adminApprovalEmail.includes('@')) {
         s.adminApprovalEmail = body.adminApprovalEmail.trim();
       }
 

@@ -285,19 +285,19 @@ export default function AlertsView({
 
           <button
             type="submit"
-            disabled={saving || !isAdmin}
+            disabled={saving || !isOfficer}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : savedFlag ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
-            {!isAdmin ? 'Admin Role Required to Save' : savedFlag ? 'Settings Saved!' : 'Save Alert Rules'}
+            {!isOfficer ? 'Officer or Admin Role Required to Save' : savedFlag ? 'Settings Saved!' : 'Save Alert Rules'}
           </button>
-          {!isAdmin && (
+          {!isOfficer && (
             <button
               type="button"
               onClick={onOpenAuth}
               className="w-full text-center text-[11px] font-medium text-purple-300 hover:text-purple-200 underline underline-offset-2"
             >
-              Sign in as Admin to edit global rules
+              Sign in as Officer or Admin to edit settings
             </button>
           )}
         </form>

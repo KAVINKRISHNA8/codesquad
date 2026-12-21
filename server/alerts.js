@@ -138,10 +138,9 @@ export function enrichState(db, viewer = null) {
 
   const getTasksForMember = (memberId) => {
     const mBatches = memberBatchesMap.get(memberId);
-    const batchTasks = mBatches
-      ? todayTasksRaw.filter((t) => t.batchId && mBatches.has(t.batchId))
-      : [];
-    if (batchTasks.length > 0) return batchTasks;
+    if (mBatches && mBatches.size > 0) {
+      return todayTasksRaw.filter((t) => t.batchId && mBatches.has(t.batchId));
+    }
     return todayTasksRaw.filter((t) => !t.batchId);
   };
 
@@ -478,7 +477,11 @@ export function enrichState(db, viewer = null) {
   };
 
   const todayTasks = todayTasksRaw
-    .filter((t) => canSeeAllBatches || !t.batchId || viewerBatchIds.has(t.batchId))
+    .filter((t) => {
+      if (canSeeAllBatches) return true;
+      if (viewerBatchIds.size > 0) return Boolean(t.batchId && viewerBatchIds.has(t.batchId));
+      return !t.batchId;
+    })
     .map(enrichTask);
 
   const todayTask = todayTasks[0] || null;
