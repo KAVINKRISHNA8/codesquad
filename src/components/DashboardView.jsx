@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Flame,
   Trophy,
@@ -83,11 +83,17 @@ export default function DashboardView({
   onStateChanged,
   showToast,
 }) {
-  const { summary, deadline, members, settings } = state;
+  const { summary, deadline, members, batches = [], settings } = state;
+  const [leaderboardBatchId, setLeaderboardBatchId] = useState('general');
   const cd = formatCountdown(deadline, tickOffsetSec);
   const behindMembers = members.filter((m) => m.computed.status !== 'safe' && m.alertsEnabled);
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const isAdmin = hasRole(currentUser?.role, 'admin');
+
+  const selectedBatch = batches.find((b) => b.id === leaderboardBatchId) || null;
+  const leaderboardMembers = selectedBatch
+    ? members.filter((m) => (selectedBatch.memberIds || []).includes(m.id))
+    : members;
 
   return (
     <div className="space-y-6">
@@ -241,43 +247,83 @@ export default function DashboardView({
       />
 
       {/* Leaderboard Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-white">Squad Leaderboard</h2>
-          <p className="text-xs text-slate-400">
-            Ranked by today's solves, active streak, then total solved across LeetCode & GeeksforGeeks
-          </p>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-white">
+              {selectedBatch ? `${selectedBatch.name} Leaderboard` : 'General Squad Leaderboard'}
+            </h2>
+            <p className="text-xs text-slate-400">
+              Ranked by today's solves, active streak, then total solved across LeetCode & GeeksforGeeks
+            </p>
+          </div>
+          {isOfficer && (
+            <button
+              onClick={onOpenAdd}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Friend
+            </button>
+          )}
         </div>
-        {isOfficer && (
-          <button
-            onClick={onOpenAdd}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Friend
-          </button>
+
+        {batches.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLeaderboardBatchId('general')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                !selectedBatch
+                  ? 'bg-emerald-500 text-slate-950 font-semibold'
+                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              General ({members.length})
+            </button>
+            {batches.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setLeaderboardBatchId(b.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  selectedBatch?.id === b.id
+                    ? 'bg-emerald-500 text-slate-950 font-semibold'
+                    : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {b.name} ({b.stats?.memberCount || 0})
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
       {/* Empty State */}
-      {members.length === 0 ? (
+      {leaderboardMembers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center">
           <Users className="mx-auto h-10 w-10 text-slate-600" />
-          <h3 className="mt-3 text-base font-semibold text-white">No friends added yet</h3>
+          <h3 className="mt-3 text-base font-semibold text-white">
+            {selectedBatch ? `No members in ${selectedBatch.name} yet` : 'No friends added yet'}
+          </h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
-            Add your LeetCode and GeeksforGeeks usernames (and your friends') to track daily progress and get streak alerts right here.
+            {selectedBatch
+              ? 'Assign users to this Batch in the Batches tab to see their batch leaderboard here.'
+              : "Add your LeetCode and GeeksforGeeks usernames (and your friends') to track daily progress and get streak alerts right here."}
           </p>
-          <button
-            onClick={onOpenAdd}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Add First Member
-          </button>
+          {!selectedBatch && isOfficer && (
+            <button
+              onClick={onOpenAdd}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Add First Member
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {members.map((m, index) => {
+          {leaderboardMembers.map((m, index) => {
             const st = STATUS_BADGE[m.computed.status] || STATUS_BADGE.pending;
             const StatusIcon = st.icon;
             const pct = Math.min(100, Math.round((m.computed.todayTotal / m.computed.goal) * 100));
