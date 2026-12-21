@@ -87,4 +87,9 @@ export const api = {
   previewInvite: (code) => request(`/api/invites/${encodeURIComponent(code)}/preview`),
   acceptInvite: (code, payload) =>
     request(`/api/invites/${encodeURIComponent(code)}/accept`, { method: 'POST', body: JSON.stringify(payload || {}) }),
+  // Today's 2-Problem Assigned Task
+  saveDailyTask: (payload) => request('/api/daily-tasks', { method: 'POST', body: JSON.stringify(payload || {}) }),
+  deleteDailyTask: (id) => request(`/api/daily-tasks/${id}`, { method: 'DELETE' }),
+  toggleDailyTask: (id, payload) =>
+    request(`/api/daily-tasks/${id}/toggle`, { method: 'POST', body: JSON.stringify(payload || {}) }),
 };

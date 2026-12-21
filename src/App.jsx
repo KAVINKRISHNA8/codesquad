@@ -612,6 +612,8 @@ export default function App() {
               setMemberModalOpen(true);
             }}
             onTestBrowserAlert={handleTestAlert}
+            onStateChanged={(nextState) => applyNewState(nextState)}
+            showToast={showToast}
           />
         )}
 

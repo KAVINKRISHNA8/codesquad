@@ -68,6 +68,42 @@ export function computeStreak(combinedCalendar, todayKey) {
   return streak;
 }
 
+export function parseProblemLink(rawUrl = '') {
+  const url = String(rawUrl || '').trim();
+  let platform = 'other';
+  let slug = '';
+  let inferredTitle = '';
+
+  if (/leetcode\.com/i.test(url)) {
+    platform = 'leetcode';
+    const m = url.match(/leetcode\.com\/problems\/([^/?#]+)/i);
+    if (m) slug = m[1].toLowerCase();
+  } else if (/geeksforgeeks\.org/i.test(url)) {
+    platform = 'gfg';
+    const m = url.match(/geeksforgeeks\.org\/(?:problems|batch\/[^/]+\/track\/[^/]+\/problem)\/([^/?#]+)/i);
+    if (m) slug = m[1].toLowerCase();
+  } else {
+    try {
+      const u = new URL(url);
+      const parts = u.pathname.split('/').filter(Boolean);
+      slug = (parts[parts.length - 1] || '').toLowerCase();
+    } catch {
+      slug = '';
+    }
+  }
+
+  if (slug) {
+    inferredTitle = slug
+      .replace(/-\d+$/, '')
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => w[0].toUpperCase() + w.slice(1))
+      .join(' ');
+  }
+
+  return { platform, slug, inferredTitle };
+}
+
 export function enrichState(db) {
   const settings = db.settings;
   const deadline = getDeadlineInfo(settings);
@@ -78,6 +114,11 @@ export function enrichState(db) {
     if (!logsByMember[log.memberId]) logsByMember[log.memberId] = [];
     logsByMember[log.memberId].push(log);
   }
+
+  // Active daily task for today (pick most recently updated for todayKey)
+  const rawTodayTask = (db.dailyTasks || [])
+    .filter((t) => t.dateKey === todayKey)
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0))[0] || null;
 
   const members = (db.members || []).map((member) => {
     const memberLogs = logsByMember[member.id] || [];
@@ -98,20 +139,51 @@ export function enrichState(db) {
       }
     }
 
+    // Check assigned daily task completion (manual toggle OR auto-matched LeetCode submission slug)
+    const completedTaskIds = [];
+    const autoMatchedTaskIds = [];
+    if (rawTodayTask && Array.isArray(rawTodayTask.problems)) {
+      const lcSubs = member.leetcode?.recentSubmissions || [];
+      for (const prob of rawTodayTask.problems) {
+        const manualDone = Array.isArray(rawTodayTask.completions?.[prob.id]) &&
+          rawTodayTask.completions[prob.id].includes(member.id);
+        const autoMatched =
+          prob.platform === 'leetcode' &&
+          prob.slug &&
+          lcSubs.some((s) => String(s.slug || '').toLowerCase() === prob.slug.toLowerCase());
+        if (manualDone || autoMatched) {
+          completedTaskIds.push(prob.id);
+          if (autoMatched && !manualDone) autoMatchedTaskIds.push(prob.id);
+        }
+      }
+    }
+    const tasksTotalCount = rawTodayTask?.problems?.length || 0;
+    const tasksCompletedCount = completedTaskIds.length;
+    const taskProgressPct = tasksTotalCount > 0 ? Math.round((tasksCompletedCount / tasksTotalCount) * 100) : null;
+
+    // Count task completions toward today's calendar & progress if higher than raw synced counts
     const todayLeetCode = Number(lcCal[todayKey]) || 0;
     const todayGfg =
       Number(gfgCal[todayKey]) ||
       (member.gfg?.lastKnownDateKey === todayKey ? Number(member.gfg?.todaySolved) || 0 : 0);
     const todayManual = memberLogs.filter((l) => l.dateKey === todayKey).length;
-    const todayTotal = todayLeetCode + todayGfg + todayManual;
+    const rawTodayTotal = todayLeetCode + todayGfg + todayManual;
+    const todayTotal = Math.max(rawTodayTotal, tasksCompletedCount);
+    if (todayTotal > (combinedCalendar[todayKey] || 0)) {
+      combinedCalendar[todayKey] = todayTotal;
+    }
 
-    const goal = Math.max(1, Number(member.dailyGoalOverride) || Number(settings.dailyGoal) || 1);
-    const remaining = Math.max(0, goal - todayTotal);
+    const goal =
+      tasksTotalCount > 0
+        ? tasksTotalCount
+        : Math.max(1, Number(member.dailyGoalOverride) || Number(settings.dailyGoal) || 1);
+    const effectiveProgress = tasksTotalCount > 0 ? tasksCompletedCount : todayTotal;
+    const remaining = Math.max(0, goal - effectiveProgress);
 
     let status = 'pending';
-    if (todayTotal >= goal) {
+    if (effectiveProgress >= goal) {
       status = 'safe';
-    } else if (todayTotal > 0) {
+    } else if (effectiveProgress > 0) {
       status = deadline.isPastDeadline ? 'missed' : 'progress';
     } else if (deadline.isPastDeadline) {
       status = 'missed';
@@ -157,8 +229,14 @@ export function enrichState(db) {
         todayGfg,
         todayManual,
         todayTotal,
+        effectiveProgress,
         remaining,
         status,
+        completedTaskIds,
+        autoMatchedTaskIds,
+        tasksCompletedCount,
+        tasksTotalCount,
+        taskProgressPct,
         streak: bestKnownStreak,
         combinedTotal: totalLeetCode + totalGfg + totalManual,
         totalLeetCode,
@@ -309,10 +387,31 @@ export function enrichState(db) {
     };
   });
 
+  // Enrich todayTask with per-problem completion summaries
+  const todayTask = rawTodayTask
+    ? {
+        ...rawTodayTask,
+        problems: rawTodayTask.problems.map((p) => {
+          const completedBy = members
+            .filter((m) => m.computed.completedTaskIds.includes(p.id))
+            .map((m) => m.id);
+          return {
+            ...p,
+            completedBy,
+            completedCount: completedBy.length,
+          };
+        }),
+        allCompletedCount: members.filter(
+          (m) => m.computed.tasksTotalCount > 0 && m.computed.tasksCompletedCount >= m.computed.tasksTotalCount
+        ).length,
+      }
+    : null;
+
   return {
     settings,
     deadline,
     summary,
+    todayTask,
     members: ranked,
     batches,
     groups,

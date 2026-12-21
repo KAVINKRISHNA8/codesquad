@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { formatRelativeTime, initials } from '../lib/notifications.js';
 import { ROLE_META, hasRole } from '../lib/roles.js';
+import TodayTaskCard from './TodayTaskCard.jsx';
 
 function formatCountdown(deadline, tickOffsetSec = 0) {
   const totalSec = (deadline.secondsRemaining || 0) - tickOffsetSec;
@@ -78,6 +79,8 @@ export default function DashboardView({
   onDeleteMember,
   onOpenAdd,
   onTestBrowserAlert,
+  onStateChanged,
+  showToast,
 }) {
   const { summary, deadline, members, settings } = state;
   const cd = formatCountdown(deadline, tickOffsetSec);
@@ -228,6 +231,14 @@ export default function DashboardView({
         </div>
       </div>
 
+      {/* Today's Assigned 2-Problem Task */}
+      <TodayTaskCard
+        state={state}
+        currentUser={currentUser}
+        onStateChanged={onStateChanged}
+        showToast={showToast}
+      />
+
       {/* Leaderboard Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -363,13 +374,24 @@ export default function DashboardView({
                   {/* Today's progress bar */}
                   <div className="mt-4 rounded-xl border border-slate-800/80 bg-slate-950/60 p-3">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-slate-300">Today's Goal Progress</span>
+                      <span className="font-medium text-slate-300">
+                        {m.computed.tasksTotalCount > 0 ? "Today's Assigned Task" : "Today's Goal Progress"}
+                      </span>
                       <span className="font-mono font-semibold text-white">
-                        {m.computed.todayTotal} / {m.computed.goal}{' '}
-                        <span className="text-slate-500">
-                          ({m.computed.todayLeetCode} LC · {m.computed.todayGfg} GFG
-                          {m.computed.todayManual > 0 ? ` · ${m.computed.todayManual} log` : ''})
-                        </span>
+                        {m.computed.tasksTotalCount > 0 ? (
+                          <>
+                            {m.computed.tasksCompletedCount} / {m.computed.tasksTotalCount}{' '}
+                            <span className="text-emerald-400">({m.computed.taskProgressPct}%)</span>
+                          </>
+                        ) : (
+                          <>
+                            {m.computed.todayTotal} / {m.computed.goal}{' '}
+                            <span className="text-slate-500">
+                              ({m.computed.todayLeetCode} LC · {m.computed.todayGfg} GFG
+                              {m.computed.todayManual > 0 ? ` · ${m.computed.todayManual} log` : ''})
+                            </span>
+                          </>
+                        )}
                       </span>
                     </div>
                     <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-800">
@@ -381,7 +403,13 @@ export default function DashboardView({
                             ? 'bg-rose-500'
                             : 'bg-sky-400'
                         }`}
-                        style={{ width: `${pct}%` }}
+                        style={{
+                          width: `${
+                            m.computed.tasksTotalCount > 0
+                              ? m.computed.taskProgressPct
+                              : pct
+                          }%`,
+                        }}
                       />
                     </div>
                   </div>

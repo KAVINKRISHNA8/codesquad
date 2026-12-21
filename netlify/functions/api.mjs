@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import { createDemoData, createEmptyMember, getDateKey } from '../../server/store.js';
 import { syncMemberLive } from '../../server/fetchers.js';
-import { enrichState, evaluateScheduledAlerts, recordAlert } from '../../server/alerts.js';
+import { enrichState, evaluateScheduledAlerts, recordAlert, parseProblemLink } from '../../server/alerts.js';
 import {
   ensureAuthState,
   verifyPassword,
@@ -51,6 +51,7 @@ function buildInitialState() {
     batches: [],
     groups: [],
     invites: [],
+    dailyTasks: [],
     manualLogs: [],
     alerts,
     deliveredDedupeKeys: [],
@@ -83,6 +84,7 @@ async function readDb(store) {
         batches: Array.isArray(existing.batches) ? existing.batches : [],
         groups: Array.isArray(existing.groups) ? existing.groups : [],
         invites: Array.isArray(existing.invites) ? existing.invites : [],
+        dailyTasks: Array.isArray(existing.dailyTasks) ? existing.dailyTasks : [],
         manualLogs: Array.isArray(existing.manualLogs) ? existing.manualLogs : [],
         alerts: Array.isArray(existing.alerts) ? existing.alerts : [],
         deliveredDedupeKeys: Array.isArray(existing.deliveredDedupeKeys) ? existing.deliveredDedupeKeys : [],
@@ -1041,6 +1043,140 @@ export default async (req, context) => {
       } catch (err) {
         return Response.json({ error: err.message }, { status: 400 });
       }
+    }
+
+    // ───────── TODAY'S ASSIGNED 2-PROBLEM TASK (Officer/Admin assign; Users complete) ─────────
+
+    if (pathname === '/api/daily-tasks' && method === 'POST') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
+      const body = await parseBody(req);
+      let cleanedProblems = [];
+      try {
+        cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
+          .filter((p) => p && String(p.url || '').trim())
+          .slice(0, 2)
+          .map((p, idx) => {
+            const probUrl = String(p.url).trim();
+            if (!/^https?:\/\//i.test(probUrl)) {
+              throw new Error(`Problem ${idx + 1} link must start with http:// or https://`);
+            }
+            const parsed = parseProblemLink(probUrl);
+            return {
+              id: p.id || `p${idx + 1}`,
+              title: String(p.title || '').trim() || parsed.inferredTitle || `Problem ${idx + 1}`,
+              url: probUrl,
+              slug: parsed.slug,
+              platform: ['leetcode', 'gfg', 'other'].includes(p.platform) ? p.platform : parsed.platform,
+              difficulty: ['Easy', 'Medium', 'Hard'].includes(p.difficulty) ? p.difficulty : 'Medium',
+            };
+          });
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 400 });
+      }
+
+      if (cleanedProblems.length === 0) {
+        return Response.json({ error: 'Add at least 1 problem link (up to 2 problems)' }, { status: 400 });
+      }
+
+      const todayKey = getDateKey(new Date(), db.settings.timezone);
+      let existing = db.dailyTasks.find((t) => t.dateKey === todayKey);
+
+      if (existing) {
+        existing.title = String(body.title || '').trim().slice(0, 64) || "Today's 2-Problem Challenge";
+        existing.problems = cleanedProblems;
+        if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
+        existing.updatedAt = new Date().toISOString();
+        existing.assignedByUsername = user.username;
+      } else {
+        existing = {
+          id: crypto.randomUUID(),
+          dateKey: todayKey,
+          title: String(body.title || '').trim().slice(0, 64) || "Today's 2-Problem Challenge",
+          problems: cleanedProblems,
+          completions: {},
+          assignedByAccountId: user.id,
+          assignedByUsername: user.username,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        db.dailyTasks.unshift(existing);
+        if (db.dailyTasks.length > 60) db.dailyTasks = db.dailyTasks.slice(0, 60);
+      }
+
+      await recordAlert(db, {
+        type: 'warning',
+        title: `Today's task assigned by @${user.username}!`,
+        message: cleanedProblems.map((p, i) => `${i + 1}. ${p.title}`).join(' · '),
+        source: 'task',
+      });
+
+      await writeDb(store, db);
+      return Response.json({ task: existing, state: enrichState(db) }, { status: 201 });
+    }
+
+    const dailyTaskMatch = pathname.match(/^\/api\/daily-tasks\/([^/]+)$/);
+    if (dailyTaskMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
+      const id = decodeURIComponent(dailyTaskMatch[1]);
+      db.dailyTasks = db.dailyTasks.filter((t) => t.id !== id);
+      await writeDb(store, db);
+      return Response.json({ state: enrichState(db) });
+    }
+
+    const toggleTaskMatch = pathname.match(/^\/api\/daily-tasks\/([^/]+)\/toggle$/);
+    if (toggleTaskMatch && method === 'POST') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
+      const id = decodeURIComponent(toggleTaskMatch[1]);
+      const task = (db.dailyTasks || []).find((t) => t.id === id);
+      if (!task) return Response.json({ error: 'Daily task not found' }, { status: 404 });
+
+      const body = await parseBody(req);
+      const targetMemberId = body.memberId || user.memberId;
+      if (!targetMemberId) {
+        return Response.json({ error: 'Link your account to a member card to track task progress' }, { status: 400 });
+      }
+      if (!canEditMemberLog(user, targetMemberId)) {
+        return Response.json({ error: 'Users can only mark their own assigned tasks complete' }, { status: 403 });
+      }
+      if (!task.problems.some((p) => p.id === body.problemId)) {
+        return Response.json({ error: 'Problem not found in this task' }, { status: 404 });
+      }
+
+      if (!task.completions || typeof task.completions !== 'object') task.completions = {};
+      if (!Array.isArray(task.completions[body.problemId])) task.completions[body.problemId] = [];
+
+      const list = task.completions[body.problemId];
+      const idx = list.indexOf(targetMemberId);
+      let completed = false;
+      if (idx >= 0) {
+        list.splice(idx, 1);
+        completed = false;
+      } else {
+        list.push(targetMemberId);
+        completed = true;
+      }
+
+      const enriched = enrichState(db);
+      const member = enriched.members.find((m) => m.id === targetMemberId);
+      if (completed && member && member.computed.tasksCompletedCount >= member.computed.tasksTotalCount) {
+        await recordAlert(db, {
+          type: 'safe',
+          title: `${member.name} completed all assigned tasks!`,
+          message: `${member.name} finished ${member.computed.tasksCompletedCount}/${member.computed.tasksTotalCount} of today's assigned problems.`,
+          memberIds: [member.id],
+          memberNames: [member.name],
+          source: 'task',
+          dedupeKey: `${task.dateKey}:task-done:${member.id}`,
+        });
+      }
+
+      await writeDb(store, db);
+      return Response.json({ completed, state: enrichState(db) });
     }
 
     const syncMemberMatch = pathname.match(/^\/api\/members\/([^/]+)\/sync$/);
