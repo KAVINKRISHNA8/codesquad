@@ -326,6 +326,11 @@ export default function RolesView({
                   ? activeMeta.description
                   : 'Sign in with your account, or redeem an Admin-issued Officer credential below.'}
               </p>
+              {currentUser && !isAdmin && (
+                <p className="mt-1 text-[11px] text-purple-300">
+                  Trying to assign Officers or manage accounts? Sign out and sign in as the sole Admin (<strong>@{authMeta?.soleAdminUsername || 'kavin'}</strong>).
+                </p>
+              )}
             </div>
           </div>
 
@@ -856,15 +861,33 @@ export default function RolesView({
                           <ShieldCheck className="h-3 w-3" />
                           Sole Admin
                         </span>
-                      ) : (
-                        <select
-                          value={acc.role}
-                          onChange={(e) => handleUpdateAccount(acc.id, { role: e.target.value })}
-                          className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-semibold text-white focus:border-purple-500 focus:outline-none"
+                      ) : acc.role === 'officer' ? (
+                        <button
+                          onClick={() => handleUpdateAccount(acc.id, { role: 'user' })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25 transition"
+                          title="Click to demote back to User"
                         >
-                          <option value="user">User</option>
-                          <option value="officer">Officer (email verify)</option>
-                        </select>
+                          <Shield className="h-3 w-3" />
+                          Officer (click to User)
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => handleUpdateAccount(acc.id, { role: 'officer', directApprove: true })}
+                            className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400 transition"
+                            title="Appoint as Officer immediately (Admin privilege)"
+                          >
+                            <Shield className="h-3 w-3" />
+                            Make Officer
+                          </button>
+                          <button
+                            onClick={() => handleUpdateAccount(acc.id, { role: 'officer' })}
+                            className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/20 transition"
+                            title="Send email verification request instead"
+                          >
+                            Via Mail
+                          </button>
+                        </>
                       )}
 
                       <select

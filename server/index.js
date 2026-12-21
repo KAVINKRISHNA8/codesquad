@@ -480,21 +480,30 @@ app.patch('/api/auth/accounts/:id', requireRole('admin'), async (req, res) => {
       return res.status(400).json({ error: 'The sole Admin account cannot be demoted' });
     }
     if (nextRole === 'officer' && account.role !== 'officer') {
-      // Require email approval instead of instant promotion
-      const request = createOfficerRequest(db, {
-        account,
-        requestedBy: req.user.username,
-        reason: 'Promotion to Officer — awaiting Admin email approval.',
-      });
-      const toEmail = getApprovalEmail(db);
-      const siteUrl = getSiteUrl(req);
-      request.emailStatus = await sendOfficerApprovalEmail({
-        toEmail,
-        request,
-        siteUrl,
-        webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
-      });
-      pendingRequest = sanitizeOfficerRequestForAdmin(request, siteUrl);
+      if (req.body?.directApprove === true) {
+        account.role = 'officer';
+        await recordAlert(db, {
+          type: 'safe',
+          title: `${account.displayName} appointed as Officer`,
+          message: `Directly appointed by sole Admin (@${req.user.username}).`,
+          source: 'admin',
+        });
+      } else {
+        const request = createOfficerRequest(db, {
+          account,
+          requestedBy: req.user.username,
+          reason: 'Promotion to Officer — awaiting Admin email approval.',
+        });
+        const toEmail = getApprovalEmail(db);
+        const siteUrl = getSiteUrl(req);
+        request.emailStatus = await sendOfficerApprovalEmail({
+          toEmail,
+          request,
+          siteUrl,
+          webhookUrl: db.settings.webhookEnabled ? db.settings.webhookUrl : '',
+        });
+        pendingRequest = sanitizeOfficerRequestForAdmin(request, siteUrl);
+      }
     } else {
       account.role = nextRole;
     }
