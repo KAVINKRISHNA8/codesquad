@@ -404,10 +404,22 @@ export async function syncMemberLive(member, timeZone = 'Asia/Kolkata') {
   if (lcRes.ok) {
     member.leetcode = lcRes.data;
     member.isDemo = false;
+    const slugSet = new Set(Array.isArray(member.solvedSlugs) ? member.solvedSlugs : []);
+    for (const s of lcRes.data?.recentSubmissions || []) {
+      const slug = String(s.slug || '').toLowerCase().trim();
+      if (slug) slugSet.add(slug);
+    }
+    member.solvedSlugs = Array.from(slugSet);
   }
   if (gfgRes.ok) {
     member.gfg = gfgRes.data;
     member.isDemo = false;
+    const gfgSet = new Set(Array.isArray(member.gfgSolvedTitles) ? member.gfgSolvedTitles : []);
+    for (const s of gfgRes.data?.recentSubmissions || []) {
+      const t = String(s.title || '').toLowerCase().trim();
+      if (t) gfgSet.add(t);
+    }
+    member.gfgSolvedTitles = Array.from(gfgSet);
   }
 
   member.lastSyncedAt = new Date().toISOString();

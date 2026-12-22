@@ -60,12 +60,18 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
 
   const autoLeetSlugs = useMemo(() => {
     const subs = myMember?.leetcode?.recentSubmissions || [];
-    return new Set(subs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean));
+    return new Set([
+      ...(Array.isArray(myMember?.solvedSlugs) ? myMember.solvedSlugs : []),
+      ...subs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean),
+    ]);
   }, [myMember]);
 
   const autoGfgTitles = useMemo(() => {
     const subs = myMember?.gfg?.recentSubmissions || [];
-    return new Set(subs.map((s) => String(s.title || '').toLowerCase().trim()).filter(Boolean));
+    return new Set([
+      ...(Array.isArray(myMember?.gfgSolvedTitles) ? myMember.gfgSolvedTitles : []),
+      ...subs.map((s) => String(s.title || '').toLowerCase().trim()).filter(Boolean),
+    ]);
   }, [myMember]);
 
   function isProblemDone(p) {

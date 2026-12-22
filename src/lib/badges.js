@@ -3,12 +3,14 @@ import { TOPIC_ROADMAPS, COURSE_TRACKS } from '../data/roadmaps.js';
 export function getCourseProgressAndBadges({ member }) {
   const lcSubs = member?.leetcode?.recentSubmissions || [];
   const gfgSubs = member?.gfg?.recentSubmissions || [];
-  const autoLeetSlugs = new Set(
-    lcSubs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean)
-  );
-  const autoGfgTitles = new Set(
-    gfgSubs.map((s) => String(s.title || '').toLowerCase().trim()).filter(Boolean)
-  );
+  const autoLeetSlugs = new Set([
+    ...(Array.isArray(member?.solvedSlugs) ? member.solvedSlugs : []),
+    ...lcSubs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean),
+  ]);
+  const autoGfgTitles = new Set([
+    ...(Array.isArray(member?.gfgSolvedTitles) ? member.gfgSolvedTitles : []),
+    ...gfgSubs.map((s) => String(s.title || '').toLowerCase().trim()).filter(Boolean),
+  ]);
 
   const topicMap = new Map(TOPIC_ROADMAPS.map((t) => [t.id, t]));
   const earnedBadges = [];
