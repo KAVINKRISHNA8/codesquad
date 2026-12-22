@@ -30,6 +30,35 @@ import { ROLE_META } from '../lib/roles.js';
 import { formatRelativeTime, initials } from '../lib/notifications.js';
 import { getCourseProgressAndBadges } from '../lib/badges.js';
 
+function CourseBadgeIcon({ tier = 'topic' }) {
+  if (tier === 'master') {
+    return (
+      <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
+        <path d="M11 23 L8 34 L14 30 L18 34 L22 30 L28 34 L25 23 Z" fill="#b45309" />
+        <circle cx="18" cy="16" r="11" fill="#fbbf24" stroke="#f59e0b" strokeWidth="1.5" />
+        <circle cx="18" cy="16" r="8" fill="#fef3c7" opacity="0.35" />
+        <polygon points="12,19 13,12 16.5,15 18,10.5 19.5,15 23,12 24,19" fill="#92400e" />
+      </svg>
+    );
+  }
+  if (tier === 'bundle') {
+    return (
+      <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
+        <path d="M12 24 L10 34 L15 30.5 L18 34 L21 30.5 L26 34 L24 24 Z" fill="#4338ca" />
+        <polygon points="18,4 28,9.5 28,20.5 18,26 8,20.5 8,9.5" fill="#6366f1" stroke="#a5b4fc" strokeWidth="1.5" />
+        <polygon points="18,9.5 20,14 24.5,14.5 21,17.5 22,22 18,19.5 14,22 15,17.5 11.5,14.5 16,14" fill="#eef2ff" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
+      <path d="M12 23 L10 34 L15 30.5 L18 34 L21 30.5 L26 34 L24 23 Z" fill="#047857" />
+      <circle cx="18" cy="15.5" r="10.5" fill="#10b981" stroke="#6ee7b7" strokeWidth="1.5" />
+      <path d="M13.5 15.8 L16.6 18.8 L22.8 12.6" stroke="#ecfdf5" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </svg>
+  );
+}
+
 export default function UserProfileView({
   state,
   currentUser,
@@ -242,17 +271,7 @@ export default function UserProfileView({
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                        b.tier === 'master'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : b.tier === 'bundle'
-                          ? 'bg-indigo-500/20 text-indigo-300'
-                          : 'bg-emerald-500/20 text-emerald-300'
-                      }`}
-                    >
-                      <Award className="h-4 w-4" />
-                    </span>
+                    <CourseBadgeIcon tier={b.tier} />
                     <span className="truncate font-semibold">{shortTitle}</span>
                   </div>
                   <span className="shrink-0 rounded-md bg-slate-950/60 px-2 py-0.5 font-mono text-[10px] font-bold">
