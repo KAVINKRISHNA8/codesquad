@@ -23,10 +23,10 @@ export default function StepUpAvatar({
   const activeStep = Math.min(5, Math.floor((pct / 100) * 5));
   const isComplete = pct >= 100;
 
-  // Staircase geometry in 320x120 SVG viewBox
+  // Staircase geometry in 320x148 SVG viewBox (leaves headroom for head & crown at step 6)
   const stepWidth = 46;
   const startX = 20;
-  const baseY = 104;
+  const baseY = 132;
   const stepHeight = 14;
 
   const avatarX = startX + activeStep * stepWidth + stepWidth / 2;
@@ -44,7 +44,7 @@ export default function StepUpAvatar({
       )}
 
       <div className="w-full overflow-hidden">
-        <svg viewBox="0 0 320 122" className={compact ? 'h-16 w-full' : 'h-28 w-full'} role="img" aria-label={`2D avatar on step ${activeStep + 1} of 6`}>
+        <svg viewBox="0 0 320 148" className={compact ? 'h-20 w-full' : 'h-32 w-full'} role="img" aria-label={`2D avatar on step ${activeStep + 1} of 6`}>
           {/* Subtle background glow */}
           <defs>
             <linearGradient id="stepGrad" x1="0" y1="0" x2="1" y2="1">
