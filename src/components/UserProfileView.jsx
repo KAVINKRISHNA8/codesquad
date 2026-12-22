@@ -75,6 +75,7 @@ function getEmblemLabel(b) {
     'course-strings-tries': 'Strings',
     'course-bit-manipulation-math': 'Bits/Math',
     'course-intervals-matrix-design': 'Design',
+    'course-most-asked-companies': 'Most Asked',
   };
   return map[b.id] || `${b.total} Sums`;
 }
