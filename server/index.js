@@ -741,6 +741,13 @@ app.patch('/api/batches/:id', requireRole('officer'), (req, res) => {
   if (!Array.isArray(db.batches)) db.batches = [];
   const batch = db.batches.find((b) => b.id === req.params.id);
   if (!batch) return res.status(404).json({ error: 'Batch not found' });
+  if (
+    req.user.role !== 'admin' &&
+    batch.createdByAccountId &&
+    batch.createdByAccountId !== req.user.id
+  ) {
+    return res.status(403).json({ error: 'Only the Officer who created this Batch or Admin can edit it' });
+  }
 
   const { name, description, color, dailyGoal, memberIds } = req.body || {};
   if (typeof name === 'string' && name.trim()) batch.name = name.trim().slice(0, 64);
@@ -758,9 +765,16 @@ app.patch('/api/batches/:id', requireRole('officer'), (req, res) => {
 app.delete('/api/batches/:id', requireRole('officer'), (req, res) => {
   const db = loadDb();
   if (!Array.isArray(db.batches)) db.batches = [];
-  const before = db.batches.length;
+  const batch = db.batches.find((b) => b.id === req.params.id);
+  if (!batch) return res.status(404).json({ error: 'Batch not found' });
+  if (
+    req.user.role !== 'admin' &&
+    batch.createdByAccountId &&
+    batch.createdByAccountId !== req.user.id
+  ) {
+    return res.status(403).json({ error: 'Only the Officer who created this Batch or Admin can delete it' });
+  }
   db.batches = db.batches.filter((b) => b.id !== req.params.id);
-  if (db.batches.length === before) return res.status(404).json({ error: 'Batch not found' });
   for (const g of db.groups || []) {
     if (g.batchId === req.params.id) g.batchId = null;
   }
@@ -773,6 +787,13 @@ app.post('/api/batches/:id/members', requireRole('officer'), (req, res) => {
   if (!Array.isArray(db.batches)) db.batches = [];
   const batch = db.batches.find((b) => b.id === req.params.id);
   if (!batch) return res.status(404).json({ error: 'Batch not found' });
+  if (
+    req.user.role !== 'admin' &&
+    batch.createdByAccountId &&
+    batch.createdByAccountId !== req.user.id
+  ) {
+    return res.status(403).json({ error: 'Only the Officer who created this Batch or Admin can edit it' });
+  }
 
   const { action, memberId } = req.body || {};
   if (!memberId || !(db.members || []).some((m) => m.id === memberId)) {

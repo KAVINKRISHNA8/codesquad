@@ -851,6 +851,12 @@ export default async (req, context) => {
       const id = decodeURIComponent(batchMatch[1]);
       const batch = db.batches.find((b) => b.id === id);
       if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
+      if (user.role !== 'admin' && batch.createdByAccountId && batch.createdByAccountId !== user.id) {
+        return Response.json(
+          { error: 'Only the Officer who created this Batch or Admin can edit it' },
+          { status: 403 }
+        );
+      }
 
       const body = await parseBody(req);
       if (typeof body.name === 'string' && body.name.trim()) batch.name = body.name.trim().slice(0, 64);
@@ -871,9 +877,15 @@ export default async (req, context) => {
       if (denied) return denied;
       if (!Array.isArray(db.batches)) db.batches = [];
       const id = decodeURIComponent(batchMatch[1]);
-      const before = db.batches.length;
+      const batch = db.batches.find((b) => b.id === id);
+      if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
+      if (user.role !== 'admin' && batch.createdByAccountId && batch.createdByAccountId !== user.id) {
+        return Response.json(
+          { error: 'Only the Officer who created this Batch or Admin can delete it' },
+          { status: 403 }
+        );
+      }
       db.batches = db.batches.filter((b) => b.id !== id);
-      if (db.batches.length === before) return Response.json({ error: 'Batch not found' }, { status: 404 });
       for (const g of db.groups || []) {
         if (g.batchId === id) g.batchId = null;
       }
@@ -889,6 +901,12 @@ export default async (req, context) => {
       const id = decodeURIComponent(batchMemberMatch[1]);
       const batch = db.batches.find((b) => b.id === id);
       if (!batch) return Response.json({ error: 'Batch not found' }, { status: 404 });
+      if (user.role !== 'admin' && batch.createdByAccountId && batch.createdByAccountId !== user.id) {
+        return Response.json(
+          { error: 'Only the Officer who created this Batch or Admin can edit it' },
+          { status: 403 }
+        );
+      }
 
       const body = await parseBody(req);
       const { action, memberId } = body;

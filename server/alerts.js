@@ -285,20 +285,39 @@ export function enrichState(db, viewer = null) {
     };
   });
 
-  const canSeeAllBatches = Boolean(viewer && (viewer.role === 'officer' || viewer.role === 'admin'));
+  const isAdminViewer = Boolean(viewer && viewer.role === 'admin');
+  const isOfficerViewer = Boolean(viewer && viewer.role === 'officer');
   const viewerBatchIds =
     viewer?.memberId && memberBatchesMap.has(viewer.memberId)
       ? memberBatchesMap.get(viewer.memberId)
       : new Set();
 
-  // Scope visible members: Officers/Admin see everyone; Users/Guests only see members in their own Batch(es) (or non-batched members if they aren't in any batch)
+  const isBatchVisibleToViewer = (b) => {
+    if (isAdminViewer) return true;
+    if (isOfficerViewer) {
+      if (b.createdByAccountId && viewer.id && b.createdByAccountId === viewer.id) return true;
+      if (b.createdByUsername && viewer.username && b.createdByUsername === viewer.username) return true;
+      return viewerBatchIds.has(b.id);
+    }
+    return viewerBatchIds.has(b.id);
+  };
+
+  const visibleBatchIds = new Set(
+    (db.batches || []).filter(isBatchVisibleToViewer).map((b) => b.id)
+  );
+
+  // Scope visible members:
+  // - Admin sees everyone
+  // - Officer sees themselves, members in Batches they created (or belong to), and unbatched members (so they can add them to a Batch)
+  // - Users/Guests only see members in their own Batch(es) and unbatched members
   const members = allMembers.filter((m) => {
-    if (canSeeAllBatches) return true;
+    if (isAdminViewer) return true;
     const mBatches = memberBatchesMap.get(m.id);
     if (!mBatches || mBatches.size === 0) return true;
     if (viewer?.memberId && m.id === viewer.memberId) return true;
+    const allowedBatchSet = isOfficerViewer ? visibleBatchIds : viewerBatchIds;
     for (const bId of mBatches) {
-      if (viewerBatchIds.has(bId)) return true;
+      if (allowedBatchSet.has(bId)) return true;
     }
     return false;
   });
@@ -417,7 +436,7 @@ export function enrichState(db, viewer = null) {
   });
 
   const batches = (db.batches || [])
-    .filter((b) => canSeeAllBatches || viewerBatchIds.has(b.id))
+    .filter((b) => visibleBatchIds.has(b.id))
     .map((b) => {
       const childGroups = groups.filter((g) => g.batchId === b.id);
       const uniqueMemberIds = new Set();
@@ -442,7 +461,7 @@ export function enrichState(db, viewer = null) {
     });
 
   const visibleGroups = groups.filter(
-    (g) => canSeeAllBatches || !g.batchId || viewerBatchIds.has(g.batchId)
+    (g) => isAdminViewer || !g.batchId || visibleBatchIds.has(g.batchId)
   );
 
   // Enrich all visible today's tasks (General + per-Batch)
@@ -478,7 +497,8 @@ export function enrichState(db, viewer = null) {
 
   const todayTasks = todayTasksRaw
     .filter((t) => {
-      if (canSeeAllBatches) return true;
+      if (isAdminViewer) return true;
+      if (isOfficerViewer) return !t.batchId || visibleBatchIds.has(t.batchId);
       if (viewerBatchIds.size > 0) return Boolean(t.batchId && viewerBatchIds.has(t.batchId));
       return !t.batchId;
     })
