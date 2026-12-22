@@ -227,27 +227,40 @@ export default function UserProfileView({
             No course badges earned yet — finish all problems in any Course on the <strong>Roadmap</strong> tab to unlock your first badge!
           </p>
         ) : (
-          <div className="flex flex-wrap gap-2.5">
-            {earnedBadges.map((b) => (
-              <div
-                key={b.id}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
-                  b.tier === 'master'
-                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
-                    : b.tier === 'bundle'
-                    ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
-                    : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                }`}
-              >
-                <Award className="h-4 w-4 shrink-0" />
-                <div>
-                  <p className="font-bold leading-tight">{b.title}</p>
-                  <p className="font-mono text-[10px] opacity-80">
-                    {b.done}/{b.total} Completed · Badge Earned
-                  </p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {earnedBadges.map((b) => {
+              const shortTitle = b.title.replace(/\s*\(25 Sums Course\)$/i, '').replace(/\s*Course\s*/i, ' ').trim();
+              return (
+                <div
+                  key={b.id}
+                  className={`flex items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    b.tier === 'master'
+                      ? 'border-amber-400/50 bg-amber-500/10 text-amber-200'
+                      : b.tier === 'bundle'
+                      ? 'border-indigo-400/45 bg-indigo-500/10 text-indigo-200'
+                      : 'border-emerald-400/45 bg-emerald-500/10 text-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                        b.tier === 'master'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : b.tier === 'bundle'
+                          ? 'bg-indigo-500/20 text-indigo-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                      }`}
+                    >
+                      <Award className="h-4 w-4" />
+                    </span>
+                    <span className="truncate font-semibold">{shortTitle}</span>
+                  </div>
+                  <span className="shrink-0 rounded-md bg-slate-950/60 px-2 py-0.5 font-mono text-[10px] font-bold">
+                    {b.done}/{b.total}
+                  </span>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
