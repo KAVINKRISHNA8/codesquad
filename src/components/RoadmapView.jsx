@@ -437,7 +437,7 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                 },
                 'easy-100-chain': {
                   color: '#10b981',
-                  steps: ['Start', '25 Arrays', '50 Pointers', '75 Search/LL', 'Trees/DP', '100 Master'],
+                  steps: ['Start', '25 Arr', '50 Ptr', '75 Search', 'Tree/DP', '100 Done'],
                 },
               };
               const cfg = isCompany
