@@ -58,6 +58,7 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
   const [diffFilter, setDiffFilter] = useState('all'); // 'all' | 'Easy' | 'Medium' | 'Hard'
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedStages, setCollapsedStages] = useState({ 'Core Patterns': false, Mastery: false });
+  const [expandedSimilarId, setExpandedSimilarId] = useState(null);
 
   const myMember = currentUser?.memberId
     ? members.find((m) => m.id === currentUser.memberId) || null
@@ -434,6 +435,10 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                   color: '#a855f7',
                   steps: ['Start', 'Graphs', 'DP', 'Heaps', 'Greedy', '75 Done'],
                 },
+                'easy-100-chain': {
+                  color: '#10b981',
+                  steps: ['Start', '25 Arrays', '50 Pointers', '75 Search/LL', 'Trees/DP', '100 Master'],
+                },
               };
               const cfg = isCompany
                 ? {
@@ -619,19 +624,24 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
               {stageProblems.map((p) => {
                 const { done, isAuto } = isProblemDone(p);
                 const globalIndex = activeTopic.problems.findIndex((x) => x.id === p.id) + 1;
+                const firstUnsolved = activeTopic.problems.find((x) => x.buildsOn && !isProblemDone(x).done);
+                const isNextInChain = Boolean(firstUnsolved && firstUnsolved.id === p.id);
+                const isSimilarOpen = expandedSimilarId === p.id;
 
                 return (
                   <div
                     key={p.id}
-                    className={`flex items-center justify-between gap-3 rounded-xl border p-3 transition ${
+                    className={`flex flex-col justify-between gap-2 rounded-xl border p-3 transition ${
                       done
                         ? 'border-emerald-500/40 bg-emerald-500/10'
+                        : isNextInChain
+                        ? 'border-sky-500/60 bg-sky-500/10'
                         : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0">
                       <span
-                        className="shrink-0"
+                        className="mt-0.5 shrink-0"
                         title={done ? 'Auto-synced completion' : 'Pending — solve & sync to complete'}
                       >
                         {done ? (
@@ -641,8 +651,8 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                         )}
                       </span>
 
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[10px] font-bold text-slate-500">
                             #{globalIndex}
                           </span>
@@ -657,9 +667,20 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                             {p.title}
                             <ExternalLink className="h-3 w-3 shrink-0" />
                           </a>
+                          {isNextInChain && (
+                            <span className="rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                              Next in Chain
+                            </span>
+                          )}
                         </div>
 
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        {p.buildsOn && (
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            <span className="font-semibold text-indigo-300">Builds on:</span> {p.buildsOn}
+                          </p>
+                        )}
+
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
                           <span
                             className={`rounded px-1.5 py-0.5 font-semibold uppercase ${
                               p.platform === 'leetcode'
@@ -682,7 +703,42 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                               LeetCode Synced
                             </span>
                           )}
+                          {Array.isArray(p.similar) && p.similar.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSimilarId(isSimilarOpen ? null : p.id)}
+                              className="inline-flex items-center gap-0.5 rounded border border-indigo-500/35 bg-indigo-500/10 px-1.5 py-0.5 font-semibold text-indigo-300 hover:bg-indigo-500/20 transition"
+                            >
+                              {isSimilarOpen ? <ChevronDown className="h-2.5 w-2.5" /> : <ChevronRight className="h-2.5 w-2.5" />}
+                              Similar Sums ({p.similar.length})
+                            </button>
+                          )}
                         </div>
+
+                        {isSimilarOpen && Array.isArray(p.similar) && (
+                          <div className="mt-2 flex flex-wrap gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 p-2">
+                            {p.similar.map((simTitle) => {
+                              const match = TOPIC_ROADMAPS.flatMap((t) => t.problems).find(
+                                (prob) => prob.title.toLowerCase() === simTitle.toLowerCase()
+                              );
+                              const simUrl =
+                                match?.url ||
+                                `https://leetcode.com/problemset/?search=${encodeURIComponent(simTitle)}`;
+                              return (
+                                <a
+                                  key={simTitle}
+                                  href={simUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-200 hover:border-indigo-400 hover:text-indigo-200 transition"
+                                >
+                                  {simTitle}
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </a>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
