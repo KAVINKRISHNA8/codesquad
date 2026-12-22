@@ -18,6 +18,8 @@ import {
   ClipboardCheck,
   Map as MapIcon,
   User as UserIcon,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { api, setAuthToken } from './lib/api.js';
 import { ROLE_META, hasRole } from './lib/roles.js';
@@ -46,7 +48,23 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('dashboard'); // 'dashboard' | 'analytics' | 'alerts' | 'roles'
+  const [tab, setTab] = useState('dashboard');
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('codesquad_theme') || 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('codesquad_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]); // 'dashboard' | 'analytics' | 'alerts' | 'roles'
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncingIds, setSyncingIds] = useState(new Set());
   const [tickOffsetSec, setTickOffsetSec] = useState(0);
@@ -521,6 +539,14 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition"
+              title={theme === 'dark' ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-400" />}
+            </button>
+
             <button
               onClick={() => setTab('alerts')}
               className={`relative inline-flex items-center justify-center rounded-xl border p-2 text-xs transition ${
