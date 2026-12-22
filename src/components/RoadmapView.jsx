@@ -93,6 +93,22 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
     });
   }
 
+  function markProblemsBatch(problemList, markDone = true) {
+    setManualDoneIds((prev) => {
+      const next = { ...prev };
+      for (const p of problemList) {
+        if (markDone) next[p.id] = true;
+        else delete next[p.id];
+      }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }
+
   function isProblemDone(p) {
     const isAuto = p.platform === 'leetcode' && p.slug && autoLeetSlugs.has(p.slug.toLowerCase());
     const isManual = Boolean(manualDoneIds[p.id]);
@@ -596,9 +612,23 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                   Stage {stageIdx + 1}: {stageName}
                 </h2>
               </div>
-              <span className="font-mono text-xs text-slate-400">
-                {stageProblems.filter((p) => isProblemDone(p).done).length}/{stageProblems.length} done
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs text-slate-400">
+                  {stageProblems.filter((p) => isProblemDone(p).done).length}/{stageProblems.length} done
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    markProblemsBatch(
+                      stageProblems,
+                      stageProblems.some((p) => !isProblemDone(p).done)
+                    )
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300 transition"
+                >
+                  {stageProblems.some((p) => !isProblemDone(p).done) ? 'Mark Stage Done' : 'Unmark Stage'}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
