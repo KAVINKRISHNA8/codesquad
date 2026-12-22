@@ -200,7 +200,10 @@ export default function MemberDetailsModal({
               </div>
               <div className="space-y-1.5">
                 {todayTask.problems.map((p, idx) => {
-                  const done = member.computed.completedTaskIds.includes(p.id);
+                  const compositeKey = `${todayTask.id}:${p.id}`;
+                  const done =
+                    member.computed.completedTaskIds.includes(compositeKey) ||
+                    member.computed.completedTaskIds.includes(p.id);
                   return (
                     <div
                       key={p.id}

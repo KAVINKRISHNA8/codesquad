@@ -516,10 +516,17 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
                 <span className="font-medium text-slate-300">
                   Your Task Progress ({myMember.name})
                 </span>
-                <span className="font-mono font-bold text-white">
-                  {myMember.computed.tasksCompletedCount}/{myMember.computed.tasksTotalCount} (
-                  {myMember.computed.taskProgressPct}%)
-                </span>
+                <div className="flex items-center gap-2">
+                  {myMember.computed.taskProgressPct === 100 && (
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      Completed ✓
+                    </span>
+                  )}
+                  <span className="font-mono font-bold text-white">
+                    {myMember.computed.tasksCompletedCount}/{myMember.computed.tasksTotalCount} (
+                    {myMember.computed.taskProgressPct}%)
+                  </span>
+                </div>
               </div>
               <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-800">
                 <div
@@ -539,8 +546,17 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {todayTask.problems.map((p, idx) => {
-              const isDoneByMe = Boolean(myMember && myMember.computed.completedTaskIds.includes(p.id));
-              const isAuto = Boolean(myMember && myMember.computed.autoMatchedTaskIds.includes(p.id));
+              const compositeKey = `${todayTask.id}:${p.id}`;
+              const isDoneByMe = Boolean(
+                myMember &&
+                  (myMember.computed.completedTaskIds.includes(compositeKey) ||
+                    myMember.computed.completedTaskIds.includes(p.id))
+              );
+              const isAuto = Boolean(
+                myMember &&
+                  (myMember.computed.autoMatchedTaskIds.includes(compositeKey) ||
+                    myMember.computed.autoMatchedTaskIds.includes(p.id))
+              );
 
               return (
                 <div
@@ -582,9 +598,9 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
                       <span className={`rounded border px-1.5 py-0.5 font-semibold ${DIFF_BADGE[p.difficulty] || DIFF_BADGE.Medium}`}>
                         {p.difficulty}
                       </span>
-                      {isAuto && (
+                      {isDoneByMe && (
                         <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-300">
-                          Fetched from LeetCode ✓
+                          {isAuto ? 'Completed · LeetCode ✓' : 'Completed ✓'}
                         </span>
                       )}
                     </div>
