@@ -33,30 +33,50 @@ import { getCourseProgressAndBadges } from '../lib/badges.js';
 function CourseBadgeIcon({ tier = 'topic' }) {
   if (tier === 'master') {
     return (
-      <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
-        <path d="M11 23 L8 34 L14 30 L18 34 L22 30 L28 34 L25 23 Z" fill="#b45309" />
-        <circle cx="18" cy="16" r="11" fill="#fbbf24" stroke="#f59e0b" strokeWidth="1.5" />
-        <circle cx="18" cy="16" r="8" fill="#fef3c7" opacity="0.35" />
-        <polygon points="12,19 13,12 16.5,15 18,10.5 19.5,15 23,12 24,19" fill="#92400e" />
+      <svg viewBox="0 0 44 44" className="h-12 w-12 shrink-0 drop-shadow" aria-hidden="true">
+        <path d="M13 28 L9 41 L17 36.5 L22 41 L27 36.5 L35 41 L31 28 Z" fill="#b45309" />
+        <circle cx="22" cy="19" r="14" fill="#fbbf24" stroke="#f59e0b" strokeWidth="1.8" />
+        <circle cx="22" cy="19" r="10.5" fill="#fef3c7" opacity="0.35" />
+        <polygon points="14,23 15.5,14 20,18 22,12 24,18 28.5,14 30,23" fill="#92400e" />
       </svg>
     );
   }
   if (tier === 'bundle') {
     return (
-      <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
-        <path d="M12 24 L10 34 L15 30.5 L18 34 L21 30.5 L26 34 L24 24 Z" fill="#4338ca" />
-        <polygon points="18,4 28,9.5 28,20.5 18,26 8,20.5 8,9.5" fill="#6366f1" stroke="#a5b4fc" strokeWidth="1.5" />
-        <polygon points="18,9.5 20,14 24.5,14.5 21,17.5 22,22 18,19.5 14,22 15,17.5 11.5,14.5 16,14" fill="#eef2ff" />
+      <svg viewBox="0 0 44 44" className="h-12 w-12 shrink-0 drop-shadow" aria-hidden="true">
+        <path d="M14 29 L11 41 L18 37 L22 41 L26 37 L33 41 L30 29 Z" fill="#4338ca" />
+        <polygon points="22,4 35,11 35,25 22,32 9,25 9,11" fill="#6366f1" stroke="#a5b4fc" strokeWidth="1.8" />
+        <polygon points="22,11 24.5,16.5 30.5,17.2 26,21.2 27.2,27 22,24 16.8,27 18,21.2 13.5,17.2 19.5,16.5" fill="#eef2ff" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
-      <path d="M12 23 L10 34 L15 30.5 L18 34 L21 30.5 L26 34 L24 23 Z" fill="#047857" />
-      <circle cx="18" cy="15.5" r="10.5" fill="#10b981" stroke="#6ee7b7" strokeWidth="1.5" />
-      <path d="M13.5 15.8 L16.6 18.8 L22.8 12.6" stroke="#ecfdf5" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    <svg viewBox="0 0 44 44" className="h-12 w-12 shrink-0 drop-shadow" aria-hidden="true">
+      <path d="M14 28 L11 41 L18 37 L22 41 L26 37 L33 41 L30 28 Z" fill="#047857" />
+      <circle cx="22" cy="18.5" r="13" fill="#10b981" stroke="#6ee7b7" strokeWidth="1.8" />
+      <path d="M16 18.8 L20.2 23 L28.2 15" stroke="#ecfdf5" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </svg>
   );
+}
+
+function getEmblemLabel(b) {
+  const map = {
+    'complete-250-dsa': '250 Master',
+    'core-foundations-100': '100 Core',
+    'trees-strings-75': '75 Trees',
+    'advanced-interview-75': '75 Adv',
+    'course-arrays-hashing': 'Arrays',
+    'course-two-pointers-sliding-window': '2-Ptr',
+    'course-linked-list-stack-queue': 'Lists',
+    'course-trees-binary-search': 'Trees',
+    'course-graphs-dp': 'Graphs/DP',
+    'course-recursion-backtracking': 'Recurse',
+    'course-heaps-greedy': 'Heaps',
+    'course-strings-tries': 'Strings',
+    'course-bit-manipulation-math': 'Bits/Math',
+    'course-intervals-matrix-design': 'Design',
+  };
+  return map[b.id] || `${b.total} Sums`;
 }
 
 export default function UserProfileView({
@@ -256,30 +276,25 @@ export default function UserProfileView({
             No course badges earned yet — finish all problems in any Course on the <strong>Roadmap</strong> tab to unlock your first badge!
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {earnedBadges.map((b) => {
-              const shortTitle = b.title.replace(/\s*\(25 Sums Course\)$/i, '').replace(/\s*Course\s*/i, ' ').trim();
-              return (
-                <div
-                  key={b.id}
-                  className={`flex items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
-                    b.tier === 'master'
-                      ? 'border-amber-400/50 bg-amber-500/10 text-amber-200'
-                      : b.tier === 'bundle'
-                      ? 'border-indigo-400/45 bg-indigo-500/10 text-indigo-200'
-                      : 'border-emerald-400/45 bg-emerald-500/10 text-emerald-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <CourseBadgeIcon tier={b.tier} />
-                    <span className="truncate font-semibold">{shortTitle}</span>
-                  </div>
-                  <span className="shrink-0 rounded-md bg-slate-950/60 px-2 py-0.5 font-mono text-[10px] font-bold">
-                    {b.done}/{b.total}
-                  </span>
-                </div>
-              );
-            })}
+          <div className="flex flex-wrap gap-3">
+            {earnedBadges.map((b) => (
+              <div
+                key={b.id}
+                title={`${b.title} (${b.done}/${b.total} Completed)`}
+                className={`flex w-24 flex-col items-center justify-center gap-1.5 rounded-2xl border p-3 text-center transition hover:scale-105 ${
+                  b.tier === 'master'
+                    ? 'border-amber-400/50 bg-amber-500/10 text-amber-200'
+                    : b.tier === 'bundle'
+                    ? 'border-indigo-400/45 bg-indigo-500/10 text-indigo-200'
+                    : 'border-emerald-400/45 bg-emerald-500/10 text-emerald-200'
+                }`}
+              >
+                <CourseBadgeIcon tier={b.tier} />
+                <span className="font-mono text-[10px] font-bold tracking-tight">
+                  {getEmblemLabel(b)}
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>
