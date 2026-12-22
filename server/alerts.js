@@ -131,9 +131,16 @@ export function enrichState(db, viewer = null) {
     }
   }
 
-  // All daily tasks for today (General: batchId=null, plus per-Batch tasks)
+  // All daily/multi-day tasks active today (General: batchId=null, plus per-Batch tasks)
+  const isTaskActiveToday = (t) => {
+    if (t.endDateKey) {
+      const start = t.startDateKey || t.dateKey;
+      return Boolean(start && todayKey >= start && todayKey <= t.endDateKey);
+    }
+    return t.dateKey === todayKey;
+  };
   const todayTasksRaw = (db.dailyTasks || [])
-    .filter((t) => t.dateKey === todayKey)
+    .filter(isTaskActiveToday)
     .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
 
   const getTasksForMember = (memberId) => {
@@ -497,6 +504,10 @@ export function enrichState(db, viewer = null) {
       ...t,
       batchName,
       dueTime: t.dueTime || null,
+      durationDays: t.durationDays || 1,
+      durationLabel: t.durationLabel || '1 Day',
+      startDateKey: t.startDateKey || t.dateKey,
+      endDateKey: t.endDateKey || t.dateKey,
       scopeMemberCount: scopeMembers.length,
       memberStatuses,
       problems: (t.problems || []).map((p) => {

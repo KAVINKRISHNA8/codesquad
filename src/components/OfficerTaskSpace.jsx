@@ -240,6 +240,11 @@ export default function OfficerTaskSpace({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-white">{activeTask.title}</h2>
+              {activeTask.durationDays > 1 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  {activeTask.durationLabel} · Ends {activeTask.endDateKey}
+                </span>
+              )}
               {activeTask.dueTime && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
                   <Clock className="h-3 w-3" />

@@ -23,9 +23,18 @@ function createEmptyRow(index, defaultDifficulty = 'Medium') {
   };
 }
 
+const DURATION_OPTIONS = [
+  { days: 1, label: '1 Day' },
+  { days: 3, label: '3 Days' },
+  { days: 7, label: '1 Week' },
+  { days: 30, label: '1 Month' },
+  { days: 365, label: '1 Year' },
+];
+
 export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
   const [title, setTitle] = useState("Today's Challenge");
   const [dueTime, setDueTime] = useState('');
+  const [durationDays, setDurationDays] = useState(1);
   const [rows, setRows] = useState([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -34,6 +43,7 @@ export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
     if (open) {
       setTitle(initialTask?.title || "Today's Challenge");
       setDueTime(initialTask?.dueTime || '');
+      setDurationDays(Number(initialTask?.durationDays) || 1);
       if (initialTask?.problems?.length > 0) {
         setRows(
           initialTask.problems.map((p, idx) => ({
@@ -89,6 +99,7 @@ export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
         problems,
         batchId: targetBatch?.id || null,
         dueTime: dueTime || null,
+        durationDays,
       });
       onClose();
     } catch (err) {
@@ -147,6 +158,26 @@ export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
                 onChange={(e) => setDueTime(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">Task Duration</label>
+            <div className="flex flex-wrap gap-1.5">
+              {DURATION_OPTIONS.map((opt) => (
+                <button
+                  key={opt.days}
+                  type="button"
+                  onClick={() => setDurationDays(opt.days)}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    durationDays === opt.days
+                      ? 'bg-indigo-500 text-white font-semibold'
+                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -314,6 +345,11 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
             {(todayTask?.batchName || activeScope.batch) && (
               <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
                 Batch: {todayTask?.batchName || activeScope.batch?.name}
+              </span>
+            )}
+            {todayTask?.durationDays > 1 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                {todayTask.durationLabel} · Ends {todayTask.endDateKey}
               </span>
             )}
             {todayTask?.dueTime && (

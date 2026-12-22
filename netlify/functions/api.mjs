@@ -1206,6 +1206,9 @@ export default async (req, context) => {
         typeof body.dueTime === 'string' && /^\d{2}:\d{2}$/.test(body.dueTime.trim())
           ? body.dueTime.trim()
           : null;
+      const safeDurationDays = Math.min(365, Math.max(1, Math.round(Number(body.durationDays) || 1)));
+      const durationLabelMap = { 1: '1 Day', 3: '3 Days', 7: '1 Week', 30: '1 Month', 365: '1 Year' };
+      const durationLabel = durationLabelMap[safeDurationDays] || `${safeDurationDays} Days`;
       let cleanedProblems = [];
       try {
         cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
@@ -1235,13 +1238,28 @@ export default async (req, context) => {
       }
 
       const todayKey = getDateKey(new Date(), db.settings.timezone);
-      let existing = db.dailyTasks.find(
-        (t) => t.dateKey === todayKey && (t.batchId || null) === safeBatchId
-      );
+      const addDaysKey = (dk, delta) => {
+        const [y, m, d] = dk.split('-').map(Number);
+        return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
+      };
+      const endDateKey = addDaysKey(todayKey, safeDurationDays - 1);
+
+      let existing = db.dailyTasks.find((t) => {
+        if ((t.batchId || null) !== safeBatchId) return false;
+        if (t.endDateKey) {
+          const start = t.startDateKey || t.dateKey;
+          return Boolean(start && todayKey >= start && todayKey <= t.endDateKey);
+        }
+        return t.dateKey === todayKey;
+      });
 
       if (existing) {
         existing.batchId = safeBatchId;
         existing.dueTime = safeDueTime;
+        existing.durationDays = safeDurationDays;
+        existing.durationLabel = durationLabel;
+        existing.startDateKey = todayKey;
+        existing.endDateKey = endDateKey;
         existing.title = String(body.title || '').trim().slice(0, 64) || "Today's Challenge";
         existing.problems = cleanedProblems;
         if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
@@ -1251,6 +1269,10 @@ export default async (req, context) => {
         existing = {
           id: crypto.randomUUID(),
           dateKey: todayKey,
+          startDateKey: todayKey,
+          endDateKey,
+          durationDays: safeDurationDays,
+          durationLabel,
           batchId: safeBatchId,
           dueTime: safeDueTime,
           title: String(body.title || '').trim().slice(0, 64) || "Today's Challenge",
