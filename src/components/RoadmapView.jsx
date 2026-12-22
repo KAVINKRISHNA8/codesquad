@@ -17,6 +17,7 @@ import {
 import { TOPIC_ROADMAPS, COMPANY_ROADMAPS, COURSE_TRACKS } from '../data/roadmaps.js';
 import { api } from '../lib/api.js';
 import { hasRole } from '../lib/roles.js';
+import StepUpAvatar from './StepUpAvatar.jsx';
 
 const DIFF_BADGE = {
   Easy: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -378,6 +379,13 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                 />
               </div>
             </div>
+
+            <StepUpAvatar
+              done={activeStat.done}
+              total={activeStat.total}
+              color={myMember?.color || '#10b981'}
+              title={`${activeTopic.title} — Avatar Climb`}
+            />
 
             {isOfficer && (
               <form

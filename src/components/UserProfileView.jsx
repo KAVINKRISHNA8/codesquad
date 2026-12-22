@@ -24,6 +24,7 @@ import {
   Layers,
 } from 'lucide-react';
 import Heatmap from './Heatmap.jsx';
+import StepUpAvatar from './StepUpAvatar.jsx';
 import { ROLE_META } from '../lib/roles.js';
 import { formatRelativeTime, initials } from '../lib/notifications.js';
 
@@ -221,6 +222,13 @@ export default function UserProfileView({
         </div>
       ) : (
         <>
+          <StepUpAvatar
+            done={myMember.computed.todayTotal}
+            total={myMember.computed.goal}
+            color={myMember.color || '#10b981'}
+            title={`Today's Goal Climb (${myMember.computed.todayTotal}/${myMember.computed.goal})`}
+          />
+
           {/* Personal KPI Stats */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
