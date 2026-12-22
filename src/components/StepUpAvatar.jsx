@@ -71,15 +71,17 @@ export default function StepUpAvatar({
                   width={stepWidth - 4}
                   height={h}
                   rx="4"
-                  fill={reached ? 'url(#stepGrad)' : '#1e293b'}
-                  opacity={reached ? (idx === activeStep ? 1 : 0.65) : 0.75}
+                  fill={reached ? 'url(#stepGrad)' : '#273449'}
+                  stroke={reached ? color : '#475569'}
+                  strokeWidth="1"
+                  opacity={reached ? (idx === activeStep ? 1 : 0.72) : 0.9}
                 />
                 <text
                   x={x + stepWidth / 2}
                   y={baseY + 11}
                   textAnchor="middle"
                   fontSize="7.5"
-                  fill={reached ? '#94a3b8' : '#64748b'}
+                  fill={reached ? '#e2e8f0' : '#94a3b8'}
                   fontFamily="monospace"
                 >
                   {labelText}
@@ -90,8 +92,13 @@ export default function StepUpAvatar({
 
           {/* Flag / Crown at top step */}
           <g transform={`translate(${startX + 5 * stepWidth + stepWidth - 10}, ${baseY - 6 * stepHeight - 16})`}>
-            <line x1="0" y1="16" x2="0" y2="0" stroke="#fbbf24" strokeWidth="1.8" />
-            <polygon points="0,0 11,4 0,8" fill={isComplete ? '#fbbf24' : '#64748b'} />
+            <line x1="0" y1="16" x2="0" y2="0" stroke="#fbbf24" strokeWidth="2" />
+            <polygon
+              points="0,0 12,4.5 0,9"
+              fill={isComplete ? '#fbbf24' : '#cbd5e1'}
+              stroke="#0f172a"
+              strokeWidth="0.6"
+            />
           </g>
 
           {/* 2D Character Avatar (smoothly transitions along steps!) */}
