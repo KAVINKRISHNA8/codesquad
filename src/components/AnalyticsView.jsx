@@ -85,7 +85,25 @@ export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
             Export {activeMembers.length} member(s) progress, streaks, task completion, and totals
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {batches.length > 0 && (
+            <select
+              aria-label="Filter export by batch"
+              value={selectedBatchId}
+              onChange={(e) => {
+                setSelectedBatchId(e.target.value);
+                setHeatmapTarget('squad');
+              }}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="all">All Batches ({members.length})</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.stats?.memberCount ?? b.memberIds?.length ?? 0})
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => downloadCohortCsv({ members: activeMembers, selectedBatch })}
