@@ -281,12 +281,12 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                   </div>
                   <h3 className="mt-1 text-xs font-bold text-white">{course.title}</h3>
                   <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">{course.description}</p>
-                  <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full rounded-full bg-emerald-400 transition-all"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
+                  <StepUpAvatar
+                    compact
+                    done={doneProblems}
+                    total={totalProblems}
+                    color={myMember?.color || '#10b981'}
+                  />
                 </button>
               );
             })}

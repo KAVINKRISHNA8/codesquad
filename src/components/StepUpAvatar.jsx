@@ -14,6 +14,7 @@ export default function StepUpAvatar({
   total = 25,
   color = '#10b981',
   title = 'Your Progress Climb',
+  compact = false,
 }) {
   const safeTotal = Math.max(1, total);
   const pct = Math.min(100, Math.max(0, Math.round((done / safeTotal) * 100)));
@@ -30,16 +31,18 @@ export default function StepUpAvatar({
   const avatarFootY = baseY - (activeStep + 1) * stepHeight;
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5">
-      <div className="mb-1.5 flex items-center justify-between text-[11px]">
-        <span className="font-semibold text-slate-200">{title}</span>
-        <span className="font-mono font-bold text-emerald-300">
-          Step {activeStep + 1}/6 · {pct}%
-        </span>
-      </div>
+    <div className={compact ? 'mt-2 rounded-lg border border-slate-800/80 bg-slate-900/60 p-2' : 'rounded-xl border border-slate-800 bg-slate-950/75 p-3.5'}>
+      {!compact && (
+        <div className="mb-1.5 flex items-center justify-between text-[11px]">
+          <span className="font-semibold text-slate-200">{title}</span>
+          <span className="font-mono font-bold text-emerald-300">
+            Step {activeStep + 1}/6 · {pct}%
+          </span>
+        </div>
+      )}
 
       <div className="w-full overflow-hidden">
-        <svg viewBox="0 0 320 122" className="h-28 w-full" role="img" aria-label={`2D avatar on step ${activeStep + 1} of 6`}>
+        <svg viewBox="0 0 320 122" className={compact ? 'h-16 w-full' : 'h-28 w-full'} role="img" aria-label={`2D avatar on step ${activeStep + 1} of 6`}>
           {/* Subtle background glow */}
           <defs>
             <linearGradient id="stepGrad" x1="0" y1="0" x2="1" y2="1">
