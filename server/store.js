@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 
 const STORE_DIR = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(STORE_DIR, '..', 'data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(STORE_DIR, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 export function getDateKey(date = new Date(), timeZone = 'Asia/Kolkata') {
