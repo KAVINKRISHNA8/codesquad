@@ -15,6 +15,7 @@ import {
   LogIn,
   LogOut,
   Layers,
+  ClipboardCheck,
 } from 'lucide-react';
 import { api, setAuthToken } from './lib/api.js';
 import { ROLE_META, hasRole } from './lib/roles.js';
@@ -28,6 +29,7 @@ import BatchesView from './components/BatchesView.jsx';
 import AnalyticsView from './components/AnalyticsView.jsx';
 import AlertsView from './components/AlertsView.jsx';
 import RolesView from './components/RolesView.jsx';
+import OfficerTaskSpace from './components/OfficerTaskSpace.jsx';
 import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
@@ -464,6 +466,7 @@ export default function App() {
   }
 
   const riskBadgeCount = state.members.filter((m) => m.computed.status === 'risk' || m.computed.status === 'missed').length;
+  const isOfficer = hasRole(currentUser?.role, 'officer');
   const isAdmin = hasRole(currentUser?.role, 'admin');
   const myLinkedMember = currentUser?.memberId
     ? state.members.find((m) => m.id === currentUser.memberId) || null
@@ -493,6 +496,7 @@ export default function App() {
             {[
               { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
               { id: 'batches', label: 'Batches', icon: Layers },
+              ...(isOfficer ? [{ id: 'officer_tasks', label: 'Officer Tasks', icon: ClipboardCheck }] : []),
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
               { id: 'roles', label: 'Roles', icon: ShieldCheck, badge: state.authMeta?.pendingOfficerCount || 0 },
@@ -696,6 +700,15 @@ export default function App() {
               setAuthModalMode('login');
               setAuthModalOpen(true);
             }}
+            showToast={showToast}
+          />
+        )}
+
+        {tab === 'officer_tasks' && isOfficer && (
+          <OfficerTaskSpace
+            state={state}
+            onStateChanged={(nextState) => applyNewState(nextState)}
+            onTriggerAlert={handleTriggerAlert}
             showToast={showToast}
           />
         )}

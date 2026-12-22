@@ -23,7 +23,7 @@ function createEmptyRow(index, defaultDifficulty = 'Medium') {
   };
 }
 
-function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
+export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
   const [title, setTitle] = useState("Today's Challenge");
   const [dueTime, setDueTime] = useState('');
   const [rows, setRows] = useState([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
