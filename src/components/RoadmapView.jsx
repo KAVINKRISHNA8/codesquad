@@ -7,8 +7,9 @@ import {
   Sparkles,
   Clock,
   Filter,
+  Building2,
 } from 'lucide-react';
-import { TOPIC_ROADMAPS } from '../data/roadmaps.js';
+import { TOPIC_ROADMAPS, COMPANY_ROADMAPS } from '../data/roadmaps.js';
 
 const DIFF_BADGE = {
   Easy: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -22,6 +23,8 @@ export default function RoadmapView({ state, currentUser }) {
   const { members = [] } = state;
   const storageKey = `codesquad_roadmap_done_${currentUser?.id || 'guest'}`;
 
+  const [roadmapMode, setRoadmapMode] = useState('topics'); // 'topics' | 'companies'
+  const activeCatalog = roadmapMode === 'companies' ? COMPANY_ROADMAPS : TOPIC_ROADMAPS;
   const [selectedTopicId, setSelectedTopicId] = useState(TOPIC_ROADMAPS[0].id);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'done'
   const [platformFilter, setPlatformFilter] = useState('all'); // 'all' | 'leetcode' | 'gfg'
@@ -72,11 +75,11 @@ export default function RoadmapView({ state, currentUser }) {
     return { done: isAuto || isManual, isAuto };
   }
 
-  const activeTopic = TOPIC_ROADMAPS.find((t) => t.id === selectedTopicId) || TOPIC_ROADMAPS[0];
+  const activeTopic = activeCatalog.find((t) => t.id === selectedTopicId) || activeCatalog[0];
 
   const topicStats = useMemo(() => {
     const map = {};
-    for (const topic of TOPIC_ROADMAPS) {
+    for (const topic of [...TOPIC_ROADMAPS, ...COMPANY_ROADMAPS]) {
       let done = 0;
       for (const p of topic.problems) {
         if (isProblemDone(p).done) done++;
@@ -108,26 +111,63 @@ export default function RoadmapView({ state, currentUser }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-              <MapIcon className="h-3 w-3" />
-              25-Problem Topic Roadmaps
+              {roadmapMode === 'companies' ? <Building2 className="h-3 w-3" /> : <MapIcon className="h-3 w-3" />}
+              {roadmapMode === 'companies' ? 'Top Bulk Recruiting Companies' : '25-Problem Topic Roadmaps'}
             </span>
             <h1 className="mt-1.5 text-lg font-bold text-white sm:text-xl">
-              DSA Topic Mastery Roadmap (LeetCode + GFG)
+              {roadmapMode === 'companies'
+                ? 'Bulk Recruiting Companies Prep (LeetCode + GFG)'
+                : 'DSA Topic Mastery Roadmap (LeetCode + GFG)'}
             </h1>
             <p className="text-xs text-slate-400">
               Follow a structured 25-sum path from Foundations to Mastery. Recent LeetCode solves sync automatically; click any check circle to track GFG &amp; older solves.
             </p>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-4 py-2.5 text-right">
-            <p className="text-[10px] uppercase tracking-wider text-slate-400">Topic Progress</p>
+            <p className="text-[10px] uppercase tracking-wider text-slate-400">
+              {roadmapMode === 'companies' ? 'Company Progress' : 'Topic Progress'}
+            </p>
             <p className="font-mono text-lg font-bold text-emerald-300">
               {activeStat.done}/{activeStat.total} ({activeStat.pct}%)
             </p>
           </div>
         </div>
 
+        <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setRoadmapMode('topics');
+              setSelectedTopicId(TOPIC_ROADMAPS[0].id);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              roadmapMode === 'topics'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+            DSA Topics ({TOPIC_ROADMAPS.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRoadmapMode('companies');
+              setSelectedTopicId(COMPANY_ROADMAPS[0].id);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              roadmapMode === 'companies'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            Bulk Recruiting Companies ({COMPANY_ROADMAPS.length})
+          </button>
+        </div>
+
         <div className="flex flex-wrap gap-2">
-          {TOPIC_ROADMAPS.map((topic) => {
+          {activeCatalog.map((topic) => {
             const st = topicStats[topic.id];
             const active = topic.id === activeTopic.id;
             return (
