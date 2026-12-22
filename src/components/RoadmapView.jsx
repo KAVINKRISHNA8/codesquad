@@ -8,8 +8,12 @@ import {
   Clock,
   Filter,
   Building2,
+  Lock,
+  KeyRound,
+  Loader2,
 } from 'lucide-react';
 import { TOPIC_ROADMAPS, COMPANY_ROADMAPS } from '../data/roadmaps.js';
+import { api } from '../lib/api.js';
 
 const DIFF_BADGE = {
   Easy: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -19,13 +23,17 @@ const DIFF_BADGE = {
 
 const STAGES = ['Foundations', 'Core Patterns', 'Mastery'];
 
-export default function RoadmapView({ state, currentUser }) {
+export default function RoadmapView({ state, currentUser, onUserUpdated, onOpenAuth, showToast }) {
   const { members = [] } = state;
   const storageKey = `codesquad_roadmap_done_${currentUser?.id || 'guest'}`;
 
   const [roadmapMode, setRoadmapMode] = useState('topics'); // 'topics' | 'companies'
   const activeCatalog = roadmapMode === 'companies' ? COMPANY_ROADMAPS : TOPIC_ROADMAPS;
   const [selectedTopicId, setSelectedTopicId] = useState(TOPIC_ROADMAPS[0].id);
+  const [companyCode, setCompanyCode] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
+  const hasCompanyAccess = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.hasCompanyAccess));
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'done'
   const [platformFilter, setPlatformFilter] = useState('all'); // 'all' | 'leetcode' | 'gfg'
   const [diffFilter, setDiffFilter] = useState('all'); // 'all' | 'Easy' | 'Medium' | 'Hard'
@@ -104,6 +112,22 @@ export default function RoadmapView({ state, currentUser }) {
     return true;
   });
 
+  async function handleUnlockCompanies(e) {
+    e.preventDefault();
+    setUnlockError('');
+    setUnlocking(true);
+    try {
+      const res = await api.redeemCompanyCredential(companyCode.trim());
+      if (onUserUpdated && res.user) onUserUpdated(res.user);
+      setCompanyCode('');
+      if (showToast) showToast('Bulk Recruiting Company problems unlocked!', 'success');
+    } catch (err) {
+      setUnlockError(err.message || 'Invalid credential');
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header & Topic Tabs */}
@@ -166,53 +190,99 @@ export default function RoadmapView({ state, currentUser }) {
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {activeCatalog.map((topic) => {
-            const st = topicStats[topic.id];
-            const active = topic.id === activeTopic.id;
-            return (
+        {roadmapMode === 'companies' && !hasCompanyAccess ? (
+          <div className="rounded-xl border border-amber-500/35 bg-slate-950/80 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-amber-300">
+              <Lock className="h-4 w-4" />
+              <h2 className="text-sm font-bold text-white">Admin Credential Required for Company Problems</h2>
+            </div>
+            <p className="text-xs text-slate-400">
+              Only users with an Admin-issued credential can access the 8 Bulk Recruiting Company problem sets. Ask the Admin (<span className="font-mono text-purple-300">@kavin</span>) for a Company credential.
+            </p>
+            {!currentUser ? (
               <button
-                key={topic.id}
                 type="button"
-                onClick={() => setSelectedTopicId(topic.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-emerald-500 text-slate-950 shadow'
-                    : 'border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                }`}
+                onClick={onOpenAuth}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition"
               >
-                <span>{topic.title}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
-                    active ? 'bg-emerald-700/30 text-slate-950' : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  {st.done}/{st.total}
-                </span>
+                <KeyRound className="h-3.5 w-3.5" />
+                Sign In to Enter Credential
               </button>
-            );
-          })}
-        </div>
+            ) : (
+              <form onSubmit={handleUnlockCompanies} className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={companyCode}
+                  onChange={(e) => setCompanyCode(e.target.value.toUpperCase())}
+                  placeholder="Enter Admin credential (e.g. CSQ-COMP-XXXX-XXXX)"
+                  required
+                  className="w-72 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono uppercase text-white focus:border-amber-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={unlocking}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60 transition"
+                >
+                  {unlocking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                  Unlock Company Problems
+                </button>
+              </form>
+            )}
+            {unlockError && <p className="text-xs text-rose-300">{unlockError}</p>}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {activeCatalog.map((topic) => {
+                const st = topicStats[topic.id];
+                const active = topic.id === activeTopic.id;
+                return (
+                  <button
+                    key={topic.id}
+                    type="button"
+                    onClick={() => setSelectedTopicId(topic.id)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-emerald-500 text-slate-950 shadow'
+                        : 'border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>{topic.title}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                        active ? 'bg-emerald-700/30 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {st.done}/{st.total}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-        {/* Progress Bar */}
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <span>{activeTopic.subtitle}</span>
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
-              <Clock className="h-3 w-3 text-emerald-400" />
-              Est. {activeTopic.estimatedDays}
-            </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="h-full rounded-full bg-emerald-400 transition-all duration-500"
-              style={{ width: `${activeStat.pct}%` }}
-            />
-          </div>
-        </div>
+            {/* Progress Bar */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                <span>{activeTopic.subtitle}</span>
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                  <Clock className="h-3 w-3 text-emerald-400" />
+                  Est. {activeTopic.estimatedDays}
+                </span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-emerald-400 transition-all duration-500"
+                  style={{ width: `${activeStat.pct}%` }}
+                />
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Filters */}
+      {!(roadmapMode === 'companies' && !hasCompanyAccess) && (
+        <>
+          {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/75 px-4 py-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <Filter className="mr-1 h-3.5 w-3.5 text-slate-400" />
@@ -360,6 +430,8 @@ export default function RoadmapView({ state, currentUser }) {
           </section>
         );
       })}
+        </>
+      )}
     </div>
   );
 }

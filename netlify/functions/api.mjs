@@ -18,6 +18,8 @@ import {
   issueOfficerCredential,
   findMatchingIssuedCredential,
   sanitizeCredentialForAdmin,
+  issueCompanyCredential,
+  redeemCompanyCredential,
   sanitizeOfficerRequestForAdmin,
   resolveOfficerRequestRecord,
   sendOfficerApprovalEmail,
@@ -370,6 +372,82 @@ export default async (req, context) => {
         credentials: auth.officerCredentials.map(sanitizeCredentialForAdmin),
         state: enrichState(db, user),
       });
+    }
+
+    if (pathname === '/api/auth/company-credentials' && method === 'GET') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const auth = ensureAuthState(db);
+      return Response.json({
+        credentials: auth.companyCredentials.map(sanitizeCredentialForAdmin),
+      });
+    }
+
+    if (pathname === '/api/auth/company-credentials' && method === 'POST') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const body = await parseBody(req);
+      try {
+        const { credential, rawCode } = issueCompanyCredential(db, {
+          issuedBy: user.username,
+          intendedFor: body.intendedFor || '',
+          note: body.note || '',
+          customCode: body.customCode || '',
+          ttlDays: body.ttlDays || 30,
+        });
+        await writeDb(store, db);
+        return Response.json(
+          {
+            rawCode,
+            credential: sanitizeCredentialForAdmin(credential),
+            credentials: ensureAuthState(db).companyCredentials.map(sanitizeCredentialForAdmin),
+            state: enrichState(db, user),
+          },
+          { status: 201 }
+        );
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 400 });
+      }
+    }
+
+    const compCredMatch = pathname.match(/^\/api\/auth\/company-credentials\/([^/]+)$/);
+    if (compCredMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'admin');
+      if (denied) return denied;
+      const auth = ensureAuthState(db);
+      const id = decodeURIComponent(compCredMatch[1]);
+      const cred = auth.companyCredentials.find((c) => c.id === id);
+      if (!cred) return Response.json({ error: 'Credential not found' }, { status: 404 });
+      if (cred.status === 'issued') {
+        cred.status = 'revoked';
+        cred.resolvedAt = new Date().toISOString();
+      } else {
+        auth.companyCredentials = auth.companyCredentials.filter((c) => c.id !== id);
+      }
+      await writeDb(store, db);
+      return Response.json({
+        credentials: auth.companyCredentials.map(sanitizeCredentialForAdmin),
+        state: enrichState(db, user),
+      });
+    }
+
+    if (pathname === '/api/auth/company-credentials/redeem' && method === 'POST') {
+      const denied = checkRole(user, 'user');
+      if (denied) return denied;
+      const auth = ensureAuthState(db);
+      const account = auth.accounts.find((a) => a.id === user.id);
+      if (!account) return Response.json({ error: 'Account not found' }, { status: 404 });
+      const body = await parseBody(req);
+      try {
+        const result = redeemCompanyCredential(db, account, body.credentialCode);
+        await writeDb(store, db);
+        return Response.json({
+          user: result.account,
+          state: enrichState(db, result.account),
+        });
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 403 });
+      }
     }
 
     // Redeem Admin-issued Officer credential -> sends verification email to Admin -> Admin verifies -> appointed!

@@ -54,6 +54,9 @@ export function ensureAuthState(db) {
   if (!Array.isArray(db.auth.officerCredentials)) {
     db.auth.officerCredentials = [];
   }
+  if (!Array.isArray(db.auth.companyCredentials)) {
+    db.auth.companyCredentials = [];
+  }
   for (const m of db.members || []) {
     if (!ROLES.includes(m.role)) {
       m.role = 'user';
@@ -145,11 +148,13 @@ export function extractBearerToken(authHeader) {
 
 export function sanitizeAccount(account) {
   if (!account) return null;
+  const role = normalizeRole(account.role);
   return {
     id: account.id,
     username: account.username,
     displayName: account.displayName || account.username,
-    role: normalizeRole(account.role),
+    role,
+    hasCompanyAccess: role === 'admin' || Boolean(account.companyAccess),
     memberId: account.memberId || null,
     createdAt: account.createdAt,
   };
@@ -260,6 +265,74 @@ export function sanitizeCredentialForAdmin(c) {
     expiresAt: c.expiresAt,
     resolvedAt: c.resolvedAt,
   };
+}
+
+function generateCompanyCode() {
+  const part1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const part2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `CSQ-COMP-${part1}-${part2}`;
+}
+
+export function issueCompanyCredential(db, { issuedBy, intendedFor = '', note = '', customCode = '', ttlDays = 30 }) {
+  const auth = ensureAuthState(db);
+  const rawCode = String(customCode || '').trim().toUpperCase() || generateCompanyCode();
+  if (rawCode.length < 6 || rawCode.length > 32) {
+    throw new Error('Credential code must be 6–32 characters');
+  }
+  for (const existing of auth.companyCredentials) {
+    if (existing.status === 'issued' && verifyPassword(rawCode, existing.codeSalt, existing.codeHash)) {
+      throw new Error('That credential code is already active. Choose another or auto-generate.');
+    }
+  }
+
+  const { salt, hash } = hashPassword(rawCode);
+  const credential = {
+    id: crypto.randomUUID(),
+    codeHint: `${rawCode.slice(0, 4)}••••${rawCode.slice(-3)}`,
+    codeSalt: salt,
+    codeHash: hash,
+    intendedFor: String(intendedFor || '').trim().slice(0, 60),
+    note: String(note || '').trim().slice(0, 200),
+    issuedBy: issuedBy || SOLE_ADMIN_USERNAME,
+    status: 'issued', // 'issued' | 'used' | 'revoked'
+    claimedByAccountId: null,
+    claimedByUsername: null,
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + Math.max(1, Number(ttlDays) || 30) * 24 * 60 * 60 * 1000).toISOString(),
+    resolvedAt: null,
+  };
+
+  auth.companyCredentials.unshift(credential);
+  if (auth.companyCredentials.length > 50) {
+    auth.companyCredentials = auth.companyCredentials.slice(0, 50);
+  }
+  return { credential, rawCode };
+}
+
+export function redeemCompanyCredential(db, account, rawCode) {
+  const auth = ensureAuthState(db);
+  if (!account) throw new Error('Sign in required to redeem a Company credential.');
+  const normalized = String(rawCode || '').trim().toUpperCase();
+  if (!normalized) throw new Error('Enter the Admin-issued Company credential.');
+  const now = Date.now();
+  const cred = auth.companyCredentials.find(
+    (c) =>
+      c.status === 'issued' &&
+      new Date(c.expiresAt).getTime() > now &&
+      verifyPassword(normalized, c.codeSalt, c.codeHash)
+  );
+  if (!cred) {
+    throw new Error('Invalid, expired, or already-used Company credential. Ask the Admin (@kavin) for a valid credential.');
+  }
+
+  cred.status = 'used';
+  cred.claimedByAccountId = account.id;
+  cred.claimedByUsername = account.username;
+  cred.resolvedAt = new Date().toISOString();
+
+  account.companyAccess = true;
+  account.companyAccessGrantedAt = new Date().toISOString();
+  return { credential: cred, account: sanitizeAccount(account) };
 }
 
 export function createAccountRecord(db, { username, displayName, password, role = 'user', memberId = null }) {

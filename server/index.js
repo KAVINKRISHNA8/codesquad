@@ -22,6 +22,8 @@ import {
   issueOfficerCredential,
   findMatchingIssuedCredential,
   sanitizeCredentialForAdmin,
+  issueCompanyCredential,
+  redeemCompanyCredential,
   sanitizeOfficerRequestForAdmin,
   resolveOfficerRequestRecord,
   sendOfficerApprovalEmail,
@@ -279,6 +281,74 @@ app.delete('/api/auth/officer-credentials/:id', requireRole('admin'), (req, res)
     credentials: auth.officerCredentials.map(sanitizeCredentialForAdmin),
     state: enrichState(db, req.user),
   });
+});
+
+// Admin: list / issue / revoke Company Roadmap credentials
+app.get('/api/auth/company-credentials', requireRole('admin'), (_req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  res.json({
+    credentials: auth.companyCredentials.map(sanitizeCredentialForAdmin),
+  });
+});
+
+app.post('/api/auth/company-credentials', requireRole('admin'), (req, res) => {
+  const db = loadDb();
+  const { intendedFor = '', note = '', customCode = '', ttlDays = 30 } = req.body || {};
+  try {
+    const { credential, rawCode } = issueCompanyCredential(db, {
+      issuedBy: req.user.username,
+      intendedFor,
+      note,
+      customCode,
+      ttlDays,
+    });
+    saveDb(db);
+    res.status(201).json({
+      rawCode,
+      credential: sanitizeCredentialForAdmin(credential),
+      credentials: ensureAuthState(db).companyCredentials.map(sanitizeCredentialForAdmin),
+      state: enrichState(db, req.user),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/auth/company-credentials/:id', requireRole('admin'), (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const cred = auth.companyCredentials.find((c) => c.id === req.params.id);
+  if (!cred) return res.status(404).json({ error: 'Credential not found' });
+  if (cred.status === 'issued') {
+    cred.status = 'revoked';
+    cred.resolvedAt = new Date().toISOString();
+  } else {
+    auth.companyCredentials = auth.companyCredentials.filter((c) => c.id !== req.params.id);
+  }
+  saveDb(db);
+  res.json({
+    credentials: auth.companyCredentials.map(sanitizeCredentialForAdmin),
+    state: enrichState(db, req.user),
+  });
+});
+
+app.post('/api/auth/company-credentials/redeem', requireRole('user'), (req, res) => {
+  const db = loadDb();
+  const auth = ensureAuthState(db);
+  const account = auth.accounts.find((a) => a.id === req.user.id);
+  if (!account) return res.status(404).json({ error: 'Account not found' });
+  try {
+    const { credentialCode } = req.body || {};
+    const result = redeemCompanyCredential(db, account, credentialCode);
+    saveDb(db);
+    res.json({
+      user: result.account,
+      state: enrichState(db, result.account),
+    });
+  } catch (err) {
+    res.status(403).json({ error: err.message });
+  }
 });
 
 // Redeem Admin-issued Officer credential -> sends verification email to Admin -> Admin verifies -> appointed!

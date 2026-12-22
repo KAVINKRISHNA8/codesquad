@@ -68,11 +68,16 @@ export default function RolesView({
   const [memberId, setMemberId] = useState('');
   const [creating, setCreating] = useState(false);
 
-  // Admin: Approval email config
+  // Admin: Approval email config + Company Problems credentials
   const [approvalEmail, setApprovalEmail] = useState(
     authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com'
   );
   const [savingEmail, setSavingEmail] = useState(false);
+  const [companyCreds, setCompanyCreds] = useState([]);
+  const [compIntendedFor, setCompIntendedFor] = useState('');
+  const [compCustomCode, setCompCustomCode] = useState('');
+  const [issuingCompCred, setIssuingCompCred] = useState(false);
+  const [latestCompRawCode, setLatestCompRawCode] = useState(null);
 
   useEffect(() => {
     setApprovalEmail(authMeta?.approvalEmail || settings?.adminApprovalEmail || 'kavinkrishna2007@gmail.com');
@@ -82,14 +87,16 @@ export default function RolesView({
     if (!isAdmin) return;
     setLoadingAdminData(true);
     try {
-      const [accRes, reqRes, credRes] = await Promise.all([
+      const [accRes, reqRes, credRes, compRes] = await Promise.all([
         api.listAccounts(),
         api.listOfficerRequests(),
         api.listOfficerCredentials(),
+        api.listCompanyCredentials(),
       ]);
       setAccounts(accRes.accounts || []);
       setOfficerRequests(reqRes.requests || []);
       setCredentials(credRes.credentials || []);
+      setCompanyCreds(compRes.credentials || []);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -146,6 +153,39 @@ export default function RolesView({
       setCredentials(res.credentials || []);
       onAccountsChanged(res.state);
       showToast(`Credential ${c.status === 'issued' ? 'revoked' : 'removed'}`, 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleIssueCompanyCredential(e) {
+    e.preventDefault();
+    setIssuingCompCred(true);
+    try {
+      const res = await api.issueCompanyCredential({
+        intendedFor: compIntendedFor.trim(),
+        customCode: compCustomCode.trim(),
+      });
+      setCompanyCreds(res.credentials || []);
+      setLatestCompRawCode({
+        code: res.rawCode,
+        intendedFor: res.credential?.intendedFor || 'User',
+      });
+      setCompIntendedFor('');
+      setCompCustomCode('');
+      showToast('Company Problems credential issued! Share it privately.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setIssuingCompCred(false);
+    }
+  }
+
+  async function handleRevokeCompanyCredential(c) {
+    try {
+      const res = await api.revokeCompanyCredential(c.id);
+      setCompanyCreds(res.credentials || []);
+      showToast(c.status === 'issued' ? 'Company credential revoked' : 'Company credential removed', 'info');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -597,6 +637,110 @@ export default function RolesView({
       )}
 
       {/* Admin: Issue One-Time Officer Credentials */}
+      {isAdmin && (
+        <div className="rounded-2xl border border-amber-500/35 bg-slate-900/75 p-5 space-y-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-amber-400" />
+              <h3 className="text-base font-semibold text-white">Company Problems Access Credentials (Admin Only)</h3>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Bulk Recruiting Company problems in the Roadmap tab are locked. Generate a one-time credential here for any user to unlock them.
+            </p>
+          </div>
+
+          {latestCompRawCode && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/45 bg-emerald-500/10 p-3.5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+                  Save &amp; Send Privately Now (Shown Once) — For {latestCompRawCode.intendedFor}
+                </p>
+                <p className="mt-1 font-mono text-lg font-bold tracking-widest text-white">{latestCompRawCode.code}</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => copyText(latestCompRawCode.code, 'Company credential copied!')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Code
+                </button>
+                <button
+                  onClick={() => setLatestCompRawCode(null)}
+                  className="rounded-lg border border-slate-600 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800 transition"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleIssueCompanyCredential} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <input
+              type="text"
+              value={compIntendedFor}
+              onChange={(e) => setCompIntendedFor(e.target.value)}
+              placeholder="For Student / Friend (optional)"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={compCustomCode}
+              onChange={(e) => setCompCustomCode(e.target.value.toUpperCase())}
+              placeholder="Custom Code (optional, auto: CSQ-COMP-...)"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono uppercase text-white focus:border-amber-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={issuingCompCred}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60 transition"
+            >
+              {issuingCompCred ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+              Generate Company Credential
+            </button>
+          </form>
+
+          {companyCreds.length > 0 && (
+            <div className="space-y-2">
+              {companyCreds.slice(0, 10).map((c) => (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="font-mono font-semibold text-amber-300">{c.codeHint}</code>
+                    {c.intendedFor && <span className="text-slate-300">for {c.intendedFor}</span>}
+                    {c.claimedByUsername && (
+                      <span className="font-mono text-[10px] text-emerald-300">
+                        unlocked @{c.claimedByUsername}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                        c.status === 'issued'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : c.status === 'used'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-rose-500/20 text-rose-300'
+                      }`}
+                    >
+                      {c.status}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => handleRevokeCompanyCredential(c)}
+                    className="rounded-lg border border-slate-700 p-1 text-slate-400 hover:border-rose-500/50 hover:text-rose-300 transition"
+                    title={c.status === 'issued' ? 'Revoke' : 'Remove'}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {isAdmin && (
         <div className="rounded-2xl border border-sky-500/35 bg-slate-900/75 p-5 space-y-4">
           <div>

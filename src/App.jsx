@@ -709,7 +709,13 @@ export default function App() {
         )}
 
         {tab === 'roadmap' && (
-          <RoadmapView state={state} currentUser={currentUser} />
+          <RoadmapView
+            state={state}
+            currentUser={currentUser}
+            onUserUpdated={(userObj) => setCurrentUser(userObj)}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            showToast={showToast}
+          />
         )}
 
         {tab === 'officer_tasks' && isOfficer && (

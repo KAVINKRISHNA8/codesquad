@@ -61,6 +61,13 @@ export const api = {
     request(`/api/auth/officer-credentials/${id}`, { method: 'DELETE' }),
   redeemOfficerCredential: (payload) =>
     request('/api/auth/officer-credentials/redeem', { method: 'POST', body: JSON.stringify(payload || {}) }),
+  listCompanyCredentials: () => request('/api/auth/company-credentials'),
+  issueCompanyCredential: (payload) =>
+    request('/api/auth/company-credentials', { method: 'POST', body: JSON.stringify(payload || {}) }),
+  revokeCompanyCredential: (id) =>
+    request(`/api/auth/company-credentials/${id}`, { method: 'DELETE' }),
+  redeemCompanyCredential: (credentialCode) =>
+    request('/api/auth/company-credentials/redeem', { method: 'POST', body: JSON.stringify({ credentialCode }) }),
   // Squad
   addMember: (payload) => request('/api/members', { method: 'POST', body: JSON.stringify(payload) }),
   updateMember: (id, payload) => request(`/api/members/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
