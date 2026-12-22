@@ -419,10 +419,30 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
                 <span>{activeTopic.subtitle}</span>
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
-                  <Clock className="h-3 w-3 text-emerald-400" />
-                  Est. {activeTopic.estimatedDays}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                    <Clock className="h-3 w-3 text-emerald-400" />
+                    Est. {activeTopic.estimatedDays}
+                  </span>
+                  {activeStat.done < activeStat.total ? (
+                    <button
+                      type="button"
+                      onClick={() => markProblemsBatch(activeTopic.problems, true)}
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+                      title="Already solved this topic earlier? Mark all as completed"
+                    >
+                      Mark All {activeStat.total} Solved
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => markProblemsBatch(activeTopic.problems, false)}
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition"
+                    >
+                      Reset Topic
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-slate-800">
                 <div
