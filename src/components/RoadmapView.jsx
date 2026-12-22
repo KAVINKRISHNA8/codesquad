@@ -12,8 +12,9 @@ import {
   KeyRound,
   Loader2,
   Send,
+  BookOpen,
 } from 'lucide-react';
-import { TOPIC_ROADMAPS, COMPANY_ROADMAPS } from '../data/roadmaps.js';
+import { TOPIC_ROADMAPS, COMPANY_ROADMAPS, COURSE_TRACKS } from '../data/roadmaps.js';
 import { api } from '../lib/api.js';
 import { hasRole } from '../lib/roles.js';
 
@@ -31,7 +32,10 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
   const isOfficer = hasRole(currentUser?.role, 'officer');
 
   const [roadmapMode, setRoadmapMode] = useState('topics'); // 'topics' | 'companies'
-  const activeCatalog = roadmapMode === 'companies' && isOfficer ? COMPANY_ROADMAPS : TOPIC_ROADMAPS;
+  const [selectedCourseId, setSelectedCourseId] = useState(COURSE_TRACKS[0].id);
+  const activeCourse = COURSE_TRACKS.find((c) => c.id === selectedCourseId) || COURSE_TRACKS[0];
+  const courseTopics = TOPIC_ROADMAPS.filter((t) => activeCourse.topicIds.includes(t.id));
+  const activeCatalog = roadmapMode === 'companies' && isOfficer ? COMPANY_ROADMAPS : courseTopics;
   const [selectedTopicId, setSelectedTopicId] = useState(TOPIC_ROADMAPS[0].id);
   const [companyCode, setCompanyCode] = useState('');
   const [unlocking, setUnlocking] = useState(false);
@@ -208,7 +212,7 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
               type="button"
               onClick={() => {
                 setRoadmapMode('topics');
-                setSelectedTopicId(TOPIC_ROADMAPS[0].id);
+                setSelectedTopicId(courseTopics[0]?.id || TOPIC_ROADMAPS[0].id);
               }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 roadmapMode === 'topics'
@@ -216,8 +220,8 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              <MapIcon className="h-3.5 w-3.5" />
-              DSA Topics ({TOPIC_ROADMAPS.length})
+              <BookOpen className="h-3.5 w-3.5" />
+              DSA Courses &amp; Topics ({COURSE_TRACKS.length})
             </button>
             <button
               type="button"
@@ -234,6 +238,57 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
               <Building2 className="h-3.5 w-3.5" />
               Bulk Recruiting Companies ({COMPANY_ROADMAPS.length})
             </button>
+          </div>
+        )}
+
+        {roadmapMode === 'topics' && (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {COURSE_TRACKS.map((course) => {
+              const totalProblems = course.topicIds.reduce(
+                (sum, id) => sum + (topicStats[id]?.total || 25),
+                0
+              );
+              const doneProblems = course.topicIds.reduce(
+                (sum, id) => sum + (topicStats[id]?.done || 0),
+                0
+              );
+              const pct = totalProblems > 0 ? Math.round((doneProblems / totalProblems) * 100) : 0;
+              const isSelected = course.id === activeCourse.id;
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCourseId(course.id);
+                    if (!course.topicIds.includes(selectedTopicId)) {
+                      setSelectedTopicId(course.topicIds[0]);
+                    }
+                  }}
+                  className={`text-left rounded-xl border p-3.5 transition ${
+                    isSelected
+                      ? 'border-emerald-500 bg-emerald-500/10'
+                      : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      {course.level}
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-slate-300">
+                      {doneProblems}/{totalProblems}
+                    </span>
+                  </div>
+                  <h3 className="mt-1 text-xs font-bold text-white">{course.title}</h3>
+                  <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">{course.description}</p>
+                  <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
 

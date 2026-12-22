@@ -597,3 +597,50 @@ export const COMPANY_ROADMAPS = [
     ],
   },
 ];
+
+export const COURSE_TRACKS = [
+  {
+    id: 'complete-250-dsa',
+    title: 'Complete 250 DSA Master Course',
+    level: 'All Levels · 10 Modules',
+    description: 'Full 250-problem structured course covering all 10 DSA topics (25 LeetCode + GFG problems per module).',
+    topicIds: [
+      'arrays-hashing',
+      'two-pointers-sliding-window',
+      'linked-list-stack-queue',
+      'trees-binary-search',
+      'graphs-dp',
+      'recursion-backtracking',
+      'heaps-greedy',
+      'strings-tries',
+      'bit-manipulation-math',
+      'intervals-matrix-design',
+    ],
+  },
+  {
+    id: 'core-foundations-100',
+    title: 'DSA Foundations Course (100 Sums)',
+    level: 'Beginner · 4 Modules',
+    description: 'Master Arrays, Two Pointers, Sliding Window, Linked Lists, Stacks, Queues, and Bit/Math essentials.',
+    topicIds: [
+      'arrays-hashing',
+      'two-pointers-sliding-window',
+      'linked-list-stack-queue',
+      'bit-manipulation-math',
+    ],
+  },
+  {
+    id: 'trees-strings-75',
+    title: 'Trees, Recursion & Strings Course (75 Sums)',
+    level: 'Intermediate · 3 Modules',
+    description: 'Deep dive into Binary Search, Trees, Backtracking, Tries, and String pattern matching.',
+    topicIds: ['trees-binary-search', 'recursion-backtracking', 'strings-tries'],
+  },
+  {
+    id: 'advanced-interview-75',
+    title: 'Advanced DP, Graphs & Design Course (75 Sums)',
+    level: 'Advanced · 3 Modules',
+    description: 'Tackle Graphs, Dynamic Programming, Heaps, Greedy algorithms, Intervals, and System Design DS.',
+    topicIds: ['graphs-dp', 'heaps-greedy', 'intervals-matrix-design'],
+  },
+];
