@@ -53,23 +53,6 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'done'
   const [platformFilter, setPlatformFilter] = useState('all'); // 'all' | 'leetcode' | 'gfg'
   const [diffFilter, setDiffFilter] = useState('all'); // 'all' | 'Easy' | 'Medium' | 'Hard'
-  const [manualDoneIds, setManualDoneIds] = useState(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      setManualDoneIds(raw ? JSON.parse(raw) : {});
-    } catch {
-      setManualDoneIds({});
-    }
-  }, [storageKey]);
 
   const myMember = currentUser?.memberId
     ? members.find((m) => m.id === currentUser.memberId) || null
@@ -80,39 +63,16 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
     return new Set(subs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean));
   }, [myMember]);
 
-  function toggleProblem(probId) {
-    setManualDoneIds((prev) => {
-      const next = { ...prev, [probId]: !prev[probId] };
-      if (!next[probId]) delete next[probId];
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
-  }
-
-  function markProblemsBatch(problemList, markDone = true) {
-    setManualDoneIds((prev) => {
-      const next = { ...prev };
-      for (const p of problemList) {
-        if (markDone) next[p.id] = true;
-        else delete next[p.id];
-      }
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
-  }
+  const autoGfgTitles = useMemo(() => {
+    const subs = myMember?.gfg?.recentSubmissions || [];
+    return new Set(subs.map((s) => String(s.title || '').toLowerCase().trim()).filter(Boolean));
+  }, [myMember]);
 
   function isProblemDone(p) {
-    const isAuto = p.platform === 'leetcode' && p.slug && autoLeetSlugs.has(p.slug.toLowerCase());
-    const isManual = Boolean(manualDoneIds[p.id]);
-    return { done: isAuto || isManual, isAuto };
+    const isLc = p.platform === 'leetcode' && p.slug && autoLeetSlugs.has(p.slug.toLowerCase());
+    const isGfg = p.platform === 'gfg' && autoGfgTitles.has(String(p.title || '').toLowerCase().trim());
+    const isAuto = Boolean(isLc || isGfg);
+    return { done: isAuto, isAuto };
   }
 
   const activeTopic = activeCatalog.find((t) => t.id === selectedTopicId) || activeCatalog[0];
