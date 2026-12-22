@@ -1,18 +1,13 @@
 import { TOPIC_ROADMAPS, COURSE_TRACKS } from '../data/roadmaps.js';
 
-export function getCourseProgressAndBadges({ currentUser, member }) {
-  const storageKey = `codesquad_roadmap_done_${currentUser?.id || 'guest'}`;
-  let manualDone = {};
-  try {
-    const raw = localStorage.getItem(storageKey);
-    manualDone = raw ? JSON.parse(raw) : {};
-  } catch {
-    manualDone = {};
-  }
-
-  const subs = member?.leetcode?.recentSubmissions || [];
+export function getCourseProgressAndBadges({ member }) {
+  const lcSubs = member?.leetcode?.recentSubmissions || [];
+  const gfgSubs = member?.gfg?.recentSubmissions || [];
   const autoLeetSlugs = new Set(
-    subs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean)
+    lcSubs.map((s) => String(s.slug || '').toLowerCase().trim()).filter(Boolean)
+  );
+  const autoGfgTitles = new Set(
+    gfgSubs.map((s) => String(s.title || '').toLowerCase().trim()).filter(Boolean)
   );
 
   const topicMap = new Map(TOPIC_ROADMAPS.map((t) => [t.id, t]));
@@ -27,9 +22,11 @@ export function getCourseProgressAndBadges({ currentUser, member }) {
       if (!topic) continue;
       for (const p of topic.problems) {
         total++;
-        const isAuto =
+        const isLc =
           p.platform === 'leetcode' && p.slug && autoLeetSlugs.has(p.slug.toLowerCase());
-        if (isAuto || manualDone[p.id]) done++;
+        const isGfg =
+          p.platform === 'gfg' && autoGfgTitles.has(String(p.title || '').toLowerCase().trim());
+        if (isLc || isGfg) done++;
       }
     }
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;

@@ -131,7 +131,7 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
       };
     }
     return map;
-  }, [autoLeetSlugs, manualDoneIds]);
+  }, [autoLeetSlugs, autoGfgTitles]);
 
   const activeStat = topicStats[activeTopic.id] || { done: 0, total: 25, pct: 0 };
 
@@ -214,7 +214,7 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                 : 'DSA Topic Mastery Roadmap (LeetCode + GFG)'}
             </h1>
             <p className="text-xs text-slate-400">
-              Follow a structured 25-sum path from Foundations to Mastery. Recent LeetCode solves sync automatically; click any check circle to track GFG &amp; older solves.
+              Follow a structured 25-sum path from Foundations to Mastery. Completions update automatically when you solve &amp; sync your linked LeetCode / GFG account.
             </p>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-4 py-2.5 text-right">
@@ -419,30 +419,10 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
                 <span>{activeTopic.subtitle}</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
-                    <Clock className="h-3 w-3 text-emerald-400" />
-                    Est. {activeTopic.estimatedDays}
-                  </span>
-                  {activeStat.done < activeStat.total ? (
-                    <button
-                      type="button"
-                      onClick={() => markProblemsBatch(activeTopic.problems, true)}
-                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
-                      title="Already solved this topic earlier? Mark all as completed"
-                    >
-                      Mark All {activeStat.total} Solved
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => markProblemsBatch(activeTopic.problems, false)}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition"
-                    >
-                      Reset Topic
-                    </button>
-                  )}
-                </div>
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                  <Clock className="h-3 w-3 text-emerald-400" />
+                  Est. {activeTopic.estimatedDays}
+                </span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-slate-800">
                 <div
@@ -632,23 +612,9 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                   Stage {stageIdx + 1}: {stageName}
                 </h2>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs text-slate-400">
-                  {stageProblems.filter((p) => isProblemDone(p).done).length}/{stageProblems.length} done
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    markProblemsBatch(
-                      stageProblems,
-                      stageProblems.some((p) => !isProblemDone(p).done)
-                    )
-                  }
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300 transition"
-                >
-                  {stageProblems.some((p) => !isProblemDone(p).done) ? 'Mark Stage Done' : 'Unmark Stage'}
-                </button>
-              </div>
+              <span className="font-mono text-xs text-slate-400">
+                {stageProblems.filter((p) => isProblemDone(p).done).length}/{stageProblems.length} done
+              </span>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
@@ -666,18 +632,16 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => toggleProblem(p.id)}
-                        className="shrink-0 text-slate-400 hover:text-emerald-300 transition"
-                        title={isAuto ? 'Auto-synced from LeetCode' : done ? 'Mark as pending' : 'Mark as solved'}
+                      <span
+                        className="shrink-0"
+                        title={done ? 'Auto-synced completion' : 'Pending — solve & sync to complete'}
                       >
                         {done ? (
                           <CheckCircle2 className="h-5 w-5 text-emerald-400" />
                         ) : (
                           <Circle className="h-5 w-5 text-slate-600" />
                         )}
-                      </button>
+                      </span>
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
