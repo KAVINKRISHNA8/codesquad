@@ -503,6 +503,7 @@ export default function App() {
               { id: 'roadmap', label: 'Roadmap', icon: MapIcon },
               ...(isOfficer ? [{ id: 'officer_tasks', label: 'Officer Tasks', icon: ClipboardCheck }] : []),
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
+              { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
               { id: 'roles', label: 'Profile & Roles', icon: UserIcon, badge: state.authMeta?.pendingOfficerCount || 0 },
             ].map((item) => {
               const Icon = item.icon;
@@ -531,23 +532,6 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setTab('alerts')}
-              className={`relative inline-flex items-center justify-center rounded-xl border p-2 text-xs font-semibold transition ${
-                tab === 'alerts'
-                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
-              title="Alerts & Settings"
-            >
-              <Bell className="h-4 w-4" />
-              {riskBadgeCount > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white shadow">
-                  {riskBadgeCount}
-                </span>
-              )}
-            </button>
-
             <button
               onClick={handleSyncAll}
               disabled={syncingAll}
