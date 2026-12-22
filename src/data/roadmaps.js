@@ -643,4 +643,11 @@ export const COURSE_TRACKS = [
     description: 'Tackle Graphs, Dynamic Programming, Heaps, Greedy algorithms, Intervals, and System Design DS.',
     topicIds: ['graphs-dp', 'heaps-greedy', 'intervals-matrix-design'],
   },
+  ...TOPIC_ROADMAPS.map((t) => ({
+    id: `course-${t.id}`,
+    title: `${t.title} (25 Sums Course)`,
+    level: `25 Sums · 1 Module · ${t.estimatedDays}`,
+    description: t.subtitle,
+    topicIds: [t.id],
+  })),
 ];
