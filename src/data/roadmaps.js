@@ -329,9 +329,12 @@ export const TOPIC_ROADMAPS = [
       { id: 'im-25', stage: 'Mastery', title: 'My Calendar I', platform: 'leetcode', slug: 'my-calendar-i', difficulty: 'Medium', url: 'https://leetcode.com/problems/my-calendar-i/' },
     ],
   },
+];
+
+export const COMPANY_ROADMAPS = [
   {
     id: 'most-asked-companies',
-    title: 'Most Asked Company Questions',
+    title: 'Most Asked (All Companies)',
     subtitle: 'Top 25 high-frequency LeetCode & GFG sums asked repeatedly across multiple companies',
     estimatedDays: '7–10 Days',
     problems: [
@@ -362,9 +365,6 @@ export const TOPIC_ROADMAPS = [
       { id: 'mac-25', stage: 'Mastery', title: 'Sliding Window Maximum', platform: 'leetcode', slug: 'sliding-window-maximum', difficulty: 'Hard', url: 'https://leetcode.com/problems/sliding-window-maximum/' },
     ],
   },
-];
-
-export const COMPANY_ROADMAPS = [
   {
     id: 'tcs-nqt-prime',
     title: 'TCS (Ninja / Digital / Prime)',
