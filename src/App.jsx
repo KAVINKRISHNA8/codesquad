@@ -503,9 +503,8 @@ export default function App() {
               { id: 'roadmap', label: 'Roadmap', icon: MapIcon },
               ...(isOfficer ? [{ id: 'officer_tasks', label: 'Officer Tasks', icon: ClipboardCheck }] : []),
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
-              { id: 'profile', label: 'My Profile', icon: UserIcon },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
-              { id: 'roles', label: 'Roles', icon: ShieldCheck, badge: state.authMeta?.pendingOfficerCount || 0 },
+              { id: 'roles', label: 'Profile & Roles', icon: UserIcon, badge: state.authMeta?.pendingOfficerCount || 0 },
             ].map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -734,17 +733,6 @@ export default function App() {
           <AnalyticsView state={state} currentUser={currentUser} onDeleteLog={handleDeleteLog} />
         )}
 
-        {tab === 'profile' && (
-          <UserProfileView
-            state={state}
-            currentUser={currentUser}
-            onSyncMember={handleSyncMember}
-            onDeleteLog={handleDeleteLog}
-            onOpenLinkLeetCode={() => setLinkLeetModalOpen(true)}
-            onOpenAuth={() => setAuthModalOpen(true)}
-          />
-        )}
-
         {tab === 'alerts' && (
           <AlertsView
             state={state}
@@ -761,19 +749,31 @@ export default function App() {
         )}
 
         {tab === 'roles' && (
-          <RolesView
-            state={state}
-            currentUser={currentUser}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onOpenLinkLeetCode={() => setLinkLeetModalOpen(true)}
-            onLogout={handleLogout}
-            onAccountsChanged={(nextState) => applyNewState(nextState)}
-            onSessionCreated={(token, userObj) => {
-              if (token) setAuthToken(token);
-              if (userObj) setCurrentUser(userObj);
-            }}
-            showToast={showToast}
-          />
+          <div className="space-y-6">
+            {currentUser && (
+              <UserProfileView
+                state={state}
+                currentUser={currentUser}
+                onSyncMember={handleSyncMember}
+                onDeleteLog={handleDeleteLog}
+                onOpenLinkLeetCode={() => setLinkLeetModalOpen(true)}
+                onOpenAuth={() => setAuthModalOpen(true)}
+              />
+            )}
+            <RolesView
+              state={state}
+              currentUser={currentUser}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onOpenLinkLeetCode={() => setLinkLeetModalOpen(true)}
+              onLogout={handleLogout}
+              onAccountsChanged={(nextState) => applyNewState(nextState)}
+              onSessionCreated={(token, userObj) => {
+                if (token) setAuthToken(token);
+                if (userObj) setCurrentUser(userObj);
+              }}
+              showToast={showToast}
+            />
+          </div>
         )}
       </main>
 
