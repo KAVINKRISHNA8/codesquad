@@ -17,6 +17,7 @@ import {
   Layers,
   ClipboardCheck,
   Map as MapIcon,
+  User as UserIcon,
 } from 'lucide-react';
 import { api, setAuthToken } from './lib/api.js';
 import { ROLE_META, hasRole } from './lib/roles.js';
@@ -32,6 +33,7 @@ import AlertsView from './components/AlertsView.jsx';
 import RolesView from './components/RolesView.jsx';
 import OfficerTaskSpace from './components/OfficerTaskSpace.jsx';
 import RoadmapView from './components/RoadmapView.jsx';
+import UserProfileView from './components/UserProfileView.jsx';
 import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
@@ -501,6 +503,7 @@ export default function App() {
               { id: 'roadmap', label: 'Roadmap', icon: MapIcon },
               ...(isOfficer ? [{ id: 'officer_tasks', label: 'Officer Tasks', icon: ClipboardCheck }] : []),
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
+              { id: 'profile', label: 'My Profile', icon: UserIcon },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
               { id: 'roles', label: 'Roles', icon: ShieldCheck, badge: state.authMeta?.pendingOfficerCount || 0 },
             ].map((item) => {
@@ -729,6 +732,17 @@ export default function App() {
 
         {tab === 'analytics' && (
           <AnalyticsView state={state} currentUser={currentUser} onDeleteLog={handleDeleteLog} />
+        )}
+
+        {tab === 'profile' && (
+          <UserProfileView
+            state={state}
+            currentUser={currentUser}
+            onSyncMember={handleSyncMember}
+            onDeleteLog={handleDeleteLog}
+            onOpenLinkLeetCode={() => setLinkLeetModalOpen(true)}
+            onOpenAuth={() => setAuthModalOpen(true)}
+          />
         )}
 
         {tab === 'alerts' && (
