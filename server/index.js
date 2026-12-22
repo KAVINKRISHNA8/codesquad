@@ -1072,10 +1072,12 @@ app.post('/api/invites/:code/accept', async (req, res) => {
 app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
   const db = loadDb();
   if (!Array.isArray(db.dailyTasks)) db.dailyTasks = [];
-  const { title = "Today's Challenge", problems = [], batchId = null } = req.body || {};
+  const { title = "Today's Challenge", problems = [], batchId = null, dueTime = null } = req.body || {};
   const safeBatchId =
     batchId && (db.batches || []).some((b) => b.id === batchId) ? batchId : null;
   const targetBatch = safeBatchId ? (db.batches || []).find((b) => b.id === safeBatchId) : null;
+  const safeDueTime =
+    typeof dueTime === 'string' && /^\d{2}:\d{2}$/.test(dueTime.trim()) ? dueTime.trim() : null;
 
   const cleanedProblems = (Array.isArray(problems) ? problems : [])
     .filter((p) => p && String(p.url || '').trim())
@@ -1107,6 +1109,7 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
 
   if (existing) {
     existing.batchId = safeBatchId;
+    existing.dueTime = safeDueTime;
     existing.title = String(title || '').trim().slice(0, 64) || "Today's Challenge";
     existing.problems = cleanedProblems;
     if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
@@ -1117,6 +1120,7 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
       id: crypto.randomUUID(),
       dateKey: todayKey,
       batchId: safeBatchId,
+      dueTime: safeDueTime,
       title: String(title || '').trim().slice(0, 64) || "Today's Challenge",
       problems: cleanedProblems,
       completions: {},

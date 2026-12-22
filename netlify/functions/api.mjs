@@ -1202,6 +1202,10 @@ export default async (req, context) => {
       const safeBatchId =
         body.batchId && (db.batches || []).some((b) => b.id === body.batchId) ? body.batchId : null;
       const targetBatch = safeBatchId ? (db.batches || []).find((b) => b.id === safeBatchId) : null;
+      const safeDueTime =
+        typeof body.dueTime === 'string' && /^\d{2}:\d{2}$/.test(body.dueTime.trim())
+          ? body.dueTime.trim()
+          : null;
       let cleanedProblems = [];
       try {
         cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
@@ -1237,6 +1241,7 @@ export default async (req, context) => {
 
       if (existing) {
         existing.batchId = safeBatchId;
+        existing.dueTime = safeDueTime;
         existing.title = String(body.title || '').trim().slice(0, 64) || "Today's Challenge";
         existing.problems = cleanedProblems;
         if (!existing.completions || typeof existing.completions !== 'object') existing.completions = {};
@@ -1247,6 +1252,7 @@ export default async (req, context) => {
           id: crypto.randomUUID(),
           dateKey: todayKey,
           batchId: safeBatchId,
+          dueTime: safeDueTime,
           title: String(body.title || '').trim().slice(0, 64) || "Today's Challenge",
           problems: cleanedProblems,
           completions: {},

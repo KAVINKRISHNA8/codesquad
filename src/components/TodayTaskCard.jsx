@@ -8,6 +8,8 @@ import {
   Loader2,
   Sparkles,
   Plus,
+  Clock,
+  Users,
 } from 'lucide-react';
 import { hasRole } from '../lib/roles.js';
 import { api } from '../lib/api.js';
@@ -23,6 +25,7 @@ function createEmptyRow(index, defaultDifficulty = 'Medium') {
 
 function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
   const [title, setTitle] = useState("Today's Challenge");
+  const [dueTime, setDueTime] = useState('');
   const [rows, setRows] = useState([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -30,6 +33,7 @@ function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
   useEffect(() => {
     if (open) {
       setTitle(initialTask?.title || "Today's Challenge");
+      setDueTime(initialTask?.dueTime || '');
       if (initialTask?.problems?.length > 0) {
         setRows(
           initialTask.problems.map((p, idx) => ({
@@ -84,6 +88,7 @@ function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
         title: title.trim() || "Today's Challenge",
         problems,
         batchId: targetBatch?.id || null,
+        dueTime: dueTime || null,
       });
       onClose();
     } catch (err) {
@@ -123,15 +128,26 @@ function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
             </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">Task Heading</label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Arrays & Sliding Window"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-300">Task Heading</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Arrays & Sliding Window"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">Due Time (Optional)</label>
+              <input
+                type="time"
+                value={dueTime}
+                onChange={(e) => setDueTime(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -228,6 +244,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
   const { todayTasks = [], todayTask: legacyTodayTask, batches = [], members = [] } = state;
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const [modalOpen, setModalOpen] = useState(false);
+  const [memberFilter, setMemberFilter] = useState('none'); // 'all' | 'none' | 'partial' | 'done'
 
   const normalizedTasks = todayTasks.length > 0 ? todayTasks : legacyTodayTask ? [legacyTodayTask] : [];
 
@@ -297,6 +314,12 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
             {(todayTask?.batchName || activeScope.batch) && (
               <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
                 Batch: {todayTask?.batchName || activeScope.batch?.name}
+              </span>
+            )}
+            {todayTask?.dueTime && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                <Clock className="h-3 w-3" />
+                Due {todayTask.dueTime}
               </span>
             )}
             {todayTask && (
@@ -465,6 +488,86 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
               );
             })}
           </div>
+
+          {Array.isArray(todayTask.memberStatuses) && todayTask.memberStatuses.length > 0 && (
+            <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Users className="h-3.5 w-3.5 text-indigo-400" />
+                  Task Completion Filter
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {[
+                    { key: 'all', label: `All (${todayTask.memberStatuses.length})` },
+                    {
+                      key: 'none',
+                      label: `Not Solved (${todayTask.memberStatuses.filter((ms) => ms.status === 'none').length})`,
+                    },
+                    {
+                      key: 'partial',
+                      label: `Partial (${todayTask.memberStatuses.filter((ms) => ms.status === 'partial').length})`,
+                    },
+                    {
+                      key: 'done',
+                      label: `Solved All (${todayTask.memberStatuses.filter((ms) => ms.status === 'done').length})`,
+                    },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setMemberFilter(opt.key)}
+                      className={`rounded-lg px-2 py-1 font-medium transition ${
+                        memberFilter === opt.key
+                          ? 'bg-indigo-500 text-white'
+                          : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(() => {
+                const list =
+                  memberFilter === 'all'
+                    ? todayTask.memberStatuses
+                    : todayTask.memberStatuses.filter((ms) => ms.status === memberFilter);
+                if (list.length === 0) {
+                  return (
+                    <p className="text-[11px] text-slate-500">
+                      No members in this filter.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="flex flex-wrap gap-1.5">
+                    {list.map((ms) => (
+                      <span
+                        key={ms.id}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] ${
+                          ms.status === 'done'
+                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                            : ms.status === 'partial'
+                            ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                            : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: ms.color || '#10b981' }}
+                        />
+                        <span className="font-medium">{ms.name}</span>
+                        <span className="font-mono text-[10px] opacity-80">
+                          {ms.solvedCount}/{ms.totalCount}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
 

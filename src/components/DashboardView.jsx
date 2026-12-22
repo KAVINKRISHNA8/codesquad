@@ -85,15 +85,24 @@ export default function DashboardView({
 }) {
   const { summary, deadline, members, batches = [], settings } = state;
   const [leaderboardBatchId, setLeaderboardBatchId] = useState('general');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'not_solved' | 'behind' | 'progress' | 'safe'
   const cd = formatCountdown(deadline, tickOffsetSec);
   const behindMembers = members.filter((m) => m.computed.status !== 'safe' && m.alertsEnabled);
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const isAdmin = hasRole(currentUser?.role, 'admin');
 
   const selectedBatch = batches.find((b) => b.id === leaderboardBatchId) || null;
-  const leaderboardMembers = selectedBatch
+  const batchFilteredMembers = selectedBatch
     ? members.filter((m) => (selectedBatch.memberIds || []).includes(m.id))
     : members;
+
+  const leaderboardMembers = batchFilteredMembers.filter((m) => {
+    if (statusFilter === 'not_solved') return m.computed.todayTotal === 0;
+    if (statusFilter === 'behind') return m.computed.status !== 'safe';
+    if (statusFilter === 'progress') return m.computed.status === 'progress';
+    if (statusFilter === 'safe') return m.computed.status === 'safe';
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -268,35 +277,76 @@ export default function DashboardView({
           )}
         </div>
 
-        {batches.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setLeaderboardBatchId('general')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                !selectedBatch
-                  ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              General ({members.length})
-            </button>
-            {batches.map((b) => (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {batches.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                key={b.id}
                 type="button"
-                onClick={() => setLeaderboardBatchId(b.id)}
+                onClick={() => setLeaderboardBatchId('general')}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  selectedBatch?.id === b.id
+                  !selectedBatch
                     ? 'bg-emerald-500 text-slate-950 font-semibold'
                     : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
                 }`}
               >
-                {b.name} ({b.stats?.memberCount || 0})
+                General ({members.length})
               </button>
-            ))}
-          </div>
-        )}
+              {batches.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setLeaderboardBatchId(b.id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    selectedBatch?.id === b.id
+                      ? 'bg-emerald-500 text-slate-950 font-semibold'
+                      : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {b.name} ({b.stats?.memberCount || 0})
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div />
+          )}
+
+          {batchFilteredMembers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'all', label: `All (${batchFilteredMembers.length})` },
+                {
+                  key: 'not_solved',
+                  label: `Not Solved (${batchFilteredMembers.filter((m) => m.computed.todayTotal === 0).length})`,
+                },
+                {
+                  key: 'behind',
+                  label: `Behind (${batchFilteredMembers.filter((m) => m.computed.status !== 'safe').length})`,
+                },
+                {
+                  key: 'progress',
+                  label: `In Progress (${batchFilteredMembers.filter((m) => m.computed.status === 'progress').length})`,
+                },
+                {
+                  key: 'safe',
+                  label: `Goal Met (${batchFilteredMembers.filter((m) => m.computed.status === 'safe').length})`,
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.key)}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    statusFilter === opt.key
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Empty State */}

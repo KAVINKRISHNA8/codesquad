@@ -473,10 +473,32 @@ export function enrichState(db, viewer = null) {
       ? (db.batches || []).find((b) => b.id === t.batchId)?.name || 'Batch'
       : null;
 
+    const totalCount = (t.problems || []).length;
+    const memberStatuses = scopeMembers.map((m) => {
+      const solvedCount = (t.problems || []).filter((p) => isProblemDoneByMember(t, p, m).done).length;
+      const status =
+        totalCount > 0 && solvedCount >= totalCount
+          ? 'done'
+          : solvedCount > 0
+          ? 'partial'
+          : 'none';
+      return {
+        id: m.id,
+        name: m.name,
+        color: m.color,
+        leetcodeUsername: m.leetcodeUsername || '',
+        solvedCount,
+        totalCount,
+        status,
+      };
+    });
+
     return {
       ...t,
       batchName,
+      dueTime: t.dueTime || null,
       scopeMemberCount: scopeMembers.length,
+      memberStatuses,
       problems: (t.problems || []).map((p) => {
         const completedBy = scopeMembers
           .filter((m) => isProblemDoneByMember(t, p, m).done)
@@ -487,11 +509,7 @@ export function enrichState(db, viewer = null) {
           completedCount: completedBy.length,
         };
       }),
-      allCompletedCount: scopeMembers.filter(
-        (m) =>
-          (t.problems || []).length > 0 &&
-          (t.problems || []).every((p) => isProblemDoneByMember(t, p, m).done)
-      ).length,
+      allCompletedCount: memberStatuses.filter((ms) => ms.status === 'done').length,
     };
   };
 
