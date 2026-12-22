@@ -483,8 +483,8 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5 shrink-0">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/20">
               <Terminal className="h-5 w-5" />
             </div>
@@ -492,19 +492,16 @@ export default function App() {
               <h1 className="text-sm font-bold leading-tight text-white sm:text-base">
                 {state.settings.squadName || 'CodeSquad'}
               </h1>
-              <p className="text-[11px] leading-tight text-slate-400">LeetCode · GeeksforGeeks · Daily Alerts</p>
+              <p className="text-[11px] leading-tight text-slate-400">Coding Progress &amp; Cohort Tracker</p>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+          <nav className="flex items-center gap-1 rounded-xl border border-slate-800/90 bg-slate-900/80 p-1">
             {[
               { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
               { id: 'batches', label: 'Batches', icon: Layers },
               { id: 'roadmap', label: 'Roadmap', icon: MapIcon },
-              ...(isOfficer ? [{ id: 'officer_tasks', label: 'Officer Tasks', icon: ClipboardCheck }] : []),
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
-              { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
-              { id: 'roles', label: 'Profile & Roles', icon: UserIcon, badge: state.authMeta?.pendingOfficerCount || 0 },
             ].map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -512,30 +509,39 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
-                    active ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    active ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   <Icon className={`h-3.5 w-3.5 ${active ? 'text-emerald-400' : ''}`} />
                   <span>{item.label}</span>
-                  {item.badge > 0 && (
-                    <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
-                      {item.badge}
-                    </span>
-                  )}
-                  {item.dot && (
-                    <span className="h-2 w-2 rounded-full bg-purple-400" title="Set up Admin account" />
-                  )}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setTab('alerts')}
+              className={`relative inline-flex items-center justify-center rounded-xl border p-2 text-xs transition ${
+                tab === 'alerts'
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+              title="Alerts & Settings"
+            >
+              <Bell className="h-4 w-4" />
+              {riskBadgeCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
+                  {riskBadgeCount}
+                </span>
+              )}
+            </button>
+
             <button
               onClick={handleSyncAll}
               disabled={syncingAll}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60 transition sm:px-3"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-60 transition"
               title="Sync All"
             >
               <RefreshCw className={`h-3.5 w-3.5 text-emerald-400 ${syncingAll ? 'animate-spin' : ''}`} />
@@ -546,15 +552,22 @@ export default function App() {
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setTab('roles')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${userRoleMeta.pillClasses}`}
-                  title={`Signed in as @${currentUser.username}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    tab === 'roles' ? 'ring-1 ring-emerald-400/50 ' : ''
+                  }${userRoleMeta.pillClasses}`}
+                  title={`Profile & Roles (@${currentUser.username})`}
                 >
                   <UserRoleIcon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{userRoleMeta.label}</span>
+                  <span className="hidden sm:inline">{currentUser.displayName || userRoleMeta.label}</span>
+                  {(state.authMeta?.pendingOfficerCount || 0) > 0 && (
+                    <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
+                      {state.authMeta.pendingOfficerCount}
+                    </span>
+                  )}
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition"
                   title="Sign out"
                 >
                   <LogOut className="h-3.5 w-3.5" />
