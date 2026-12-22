@@ -62,6 +62,30 @@ export function ensureAuthState(db) {
       m.role = 'user';
     }
   }
+  const hasAdmin = db.auth.accounts.some((a) => normalizeRole(a.role) === 'admin');
+  if (!hasAdmin) {
+    const defaultPass = getEnv('ADMIN_DEFAULT_PASSWORD') || 'pass8';
+    const { salt, hash } = hashPassword(defaultPass);
+    const existingKavin = db.auth.accounts.find(
+      (a) => String(a.username || '').toLowerCase() === SOLE_ADMIN_USERNAME
+    );
+    if (existingKavin) {
+      existingKavin.role = 'admin';
+      existingKavin.companyAccess = true;
+    } else {
+      db.auth.accounts.unshift({
+        id: crypto.randomUUID(),
+        username: SOLE_ADMIN_USERNAME,
+        displayName: 'Kavin Krishna',
+        role: 'admin',
+        companyAccess: true,
+        memberId: null,
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
   return db.auth;
 }
 
