@@ -700,6 +700,7 @@ export default function App() {
               setAuthModalMode('login');
               setAuthModalOpen(true);
             }}
+            onTriggerAlert={handleTriggerAlert}
             showToast={showToast}
           />
         )}

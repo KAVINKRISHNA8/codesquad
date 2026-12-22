@@ -12,18 +12,21 @@ import {
   CheckCircle2,
   AlertCircle,
   CircleDashed,
+  ArrowLeft,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { TaskModal } from './TodayTaskCard.jsx';
 
 export default function OfficerTaskSpace({
   state,
+  initialBatchId = null,
+  onBack = null,
   onStateChanged,
   onTriggerAlert,
   showToast,
 }) {
   const { todayTasks = [], batches = [], members = [] } = state;
-  const [selectedScopeId, setSelectedScopeId] = useState('general');
+  const [selectedScopeId, setSelectedScopeId] = useState(initialBatchId || 'general');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'none' | 'partial' | 'done'
   const [sortBy, setSortBy] = useState('solved_asc'); // 'solved_asc' | 'solved_desc' | 'name_asc' | 'name_desc'
   const [searchQuery, setSearchQuery] = useState('');
@@ -36,6 +39,12 @@ export default function OfficerTaskSpace({
     ],
     [batches]
   );
+
+  useEffect(() => {
+    if (initialBatchId) {
+      setSelectedScopeId(initialBatchId);
+    }
+  }, [initialBatchId]);
 
   useEffect(() => {
     if (!scopeTabs.some((t) => t.id === selectedScopeId)) {
@@ -147,6 +156,16 @@ export default function OfficerTaskSpace({
     <div className="space-y-6">
       {/* Private Header */}
       <div className="rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-950/40 via-slate-900 to-slate-950 p-5">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="mb-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Batches
+          </button>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">

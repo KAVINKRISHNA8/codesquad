@@ -14,10 +14,12 @@ import {
   Link2,
   Copy,
   Ban,
+  ClipboardCheck,
 } from 'lucide-react';
 import { hasRole } from '../lib/roles.js';
 import { initials } from '../lib/notifications.js';
 import { api } from '../lib/api.js';
+import OfficerTaskSpace from './OfficerTaskSpace.jsx';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
 
@@ -223,10 +225,20 @@ function EntityModal({ open, type, initial, batches, members, onClose, onSave })
   );
 }
 
-export default function BatchesView({ state, currentUser, onStateChanged, onSelectMember, onOpenAuth, showToast }) {
+export default function BatchesView({
+  state,
+  currentUser,
+  onStateChanged,
+  onSelectMember,
+  onOpenAuth,
+  onTriggerAlert,
+  showToast,
+}) {
   const { batches = [], groups = [], members = [] } = state;
   const isOfficer = hasRole(currentUser?.role, 'officer');
   const isUser = hasRole(currentUser?.role, 'user');
+
+  const [taskBatchId, setTaskBatchId] = useState(null);
 
   const [modal, setModal] = useState(null); // { type: 'batch' | 'group', initial: obj | null }
   const [invites, setInvites] = useState([]);
@@ -369,6 +381,19 @@ export default function BatchesView({ state, currentUser, onStateChanged, onSele
     } catch (err) {
       showToast(err.message, 'error');
     }
+  }
+
+  if (taskBatchId && isOfficer) {
+    return (
+      <OfficerTaskSpace
+        state={state}
+        initialBatchId={taskBatchId}
+        onBack={() => setTaskBatchId(null)}
+        onStateChanged={onStateChanged}
+        onTriggerAlert={onTriggerAlert}
+        showToast={showToast}
+      />
+    );
   }
 
   return (
@@ -618,6 +643,14 @@ export default function BatchesView({ state, currentUser, onStateChanged, onSele
 
                     {isOfficer && (
                       <div className="flex shrink-0 gap-1.5">
+                        <button
+                          onClick={() => setTaskBatchId(b.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2 py-1 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/25 transition"
+                          title="Manage daily tasks, due time, sort & filter for this batch"
+                        >
+                          <ClipboardCheck className="h-3 w-3" />
+                          Tasks
+                        </button>
                         <button
                           onClick={() => handleQuickInvite({ label: `Join ${b.name}`, batchId: b.id })}
                           className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
