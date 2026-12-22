@@ -753,6 +753,7 @@ export default function App() {
           <RoadmapView
             state={state}
             currentUser={currentUser}
+            onStateChanged={(nextState) => applyNewState(nextState)}
             onUserUpdated={(userObj) => setCurrentUser(userObj)}
             onOpenAuth={() => setAuthModalOpen(true)}
             showToast={showToast}

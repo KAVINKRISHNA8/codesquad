@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { hasRole } from '../lib/roles.js';
 import { api } from '../lib/api.js';
+import { TOPIC_ROADMAPS, COMPANY_ROADMAPS } from '../data/roadmaps.js';
 
 function createEmptyRow(index, defaultDifficulty = 'Medium') {
   return {
@@ -31,10 +32,12 @@ const DURATION_OPTIONS = [
   { days: 365, label: '1 Year' },
 ];
 
-export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
+export function TaskModal({ open, onClose, initialTask, targetBatch, hasCompanyAccess = false, onSave }) {
   const [title, setTitle] = useState("Today's Challenge");
   const [dueTime, setDueTime] = useState('');
   const [durationDays, setDurationDays] = useState(1);
+  const [importPresetId, setImportPresetId] = useState('');
+  const [importStage, setImportStage] = useState('Foundations');
   const [rows, setRows] = useState([createEmptyRow(0, 'Easy'), createEmptyRow(1, 'Medium')]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -67,8 +70,29 @@ export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
   }
 
   function addRow() {
-    if (rows.length >= 20) return;
+    if (rows.length >= 30) return;
     setRows((prev) => [...prev, createEmptyRow(prev.length, 'Medium')]);
+  }
+
+  function handleImportRoadmap() {
+    if (!importPresetId) return;
+    const allSets = [...TOPIC_ROADMAPS, ...(hasCompanyAccess ? COMPANY_ROADMAPS : [])];
+    const preset = allSets.find((s) => s.id === importPresetId);
+    if (!preset) return;
+    const list =
+      importStage === 'all'
+        ? preset.problems
+        : preset.problems.filter((p) => p.stage === importStage);
+    if (list.length === 0) return;
+    setTitle(`${preset.title}${importStage === 'all' ? '' : ` — ${importStage}`}`.slice(0, 64));
+    setRows(
+      list.slice(0, 30).map((p, idx) => ({
+        id: p.id || `p${idx + 1}`,
+        url: p.url,
+        title: p.title,
+        difficulty: p.difficulty || 'Medium',
+      }))
+    );
   }
 
   function removeRow(idx) {
@@ -138,6 +162,55 @@ export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
               {error}
             </div>
           )}
+
+          <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2">
+            <label className="block text-[11px] font-semibold text-indigo-300">
+              Quick-Fill from Topic{hasCompanyAccess ? ' or Company' : ''} Roadmap
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={importPresetId}
+                onChange={(e) => setImportPresetId(e.target.value)}
+                className="flex-1 min-w-[160px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+              >
+                <option value="">Select Topic / Company...</option>
+                <optgroup label="DSA Topics">
+                  {TOPIC_ROADMAPS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title} (25)
+                    </option>
+                  ))}
+                </optgroup>
+                {hasCompanyAccess && (
+                  <optgroup label="Unlocked Companies">
+                    {COMPANY_ROADMAPS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title} (25)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <select
+                value={importStage}
+                onChange={(e) => setImportStage(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+              >
+                <option value="Foundations">Foundations (8)</option>
+                <option value="Core Patterns">Core Patterns (10)</option>
+                <option value="Mastery">Mastery (7)</option>
+                <option value="all">All 25 Sums</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleImportRoadmap}
+                disabled={!importPresetId}
+                className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-40 transition"
+              >
+                Load
+              </button>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
@@ -231,14 +304,14 @@ export function TaskModal({ open, onClose, initialTask, targetBatch, onSave }) {
             ))}
           </div>
 
-          {rows.length < 20 && (
+          {rows.length < 30 && (
             <button
               type="button"
               onClick={addRow}
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2 text-xs font-semibold text-indigo-300 hover:border-indigo-500/60 hover:bg-indigo-500/10 transition"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add Another Question ({rows.length}/20)
+              Add Another Question ({rows.length}/30)
             </button>
           )}
 
@@ -612,6 +685,7 @@ export default function TodayTaskCard({ state, currentUser, onStateChanged, show
         onClose={() => setModalOpen(false)}
         initialTask={todayTask}
         targetBatch={activeScope.batch}
+        hasCompanyAccess={Boolean(currentUser && (currentUser.role === 'admin' || currentUser.hasCompanyAccess))}
         onSave={handleSaveTask}
       />
     </div>

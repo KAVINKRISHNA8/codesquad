@@ -1160,7 +1160,7 @@ app.post('/api/daily-tasks', requireRole('officer'), async (req, res) => {
 
   const cleanedProblems = (Array.isArray(problems) ? problems : [])
     .filter((p) => p && String(p.url || '').trim())
-    .slice(0, 20)
+    .slice(0, 30)
     .map((p, idx) => {
       const url = String(p.url).trim();
       const parsed = parseProblemLink(url);

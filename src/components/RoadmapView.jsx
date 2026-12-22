@@ -11,9 +11,11 @@ import {
   Lock,
   KeyRound,
   Loader2,
+  Send,
 } from 'lucide-react';
 import { TOPIC_ROADMAPS, COMPANY_ROADMAPS } from '../data/roadmaps.js';
 import { api } from '../lib/api.js';
+import { hasRole } from '../lib/roles.js';
 
 const DIFF_BADGE = {
   Easy: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -23,17 +25,22 @@ const DIFF_BADGE = {
 
 const STAGES = ['Foundations', 'Core Patterns', 'Mastery'];
 
-export default function RoadmapView({ state, currentUser, onUserUpdated, onOpenAuth, showToast }) {
-  const { members = [] } = state;
+export default function RoadmapView({ state, currentUser, onStateChanged, onUserUpdated, onOpenAuth, showToast }) {
+  const { members = [], batches = [] } = state;
   const storageKey = `codesquad_roadmap_done_${currentUser?.id || 'guest'}`;
+  const isOfficer = hasRole(currentUser?.role, 'officer');
 
   const [roadmapMode, setRoadmapMode] = useState('topics'); // 'topics' | 'companies'
-  const activeCatalog = roadmapMode === 'companies' ? COMPANY_ROADMAPS : TOPIC_ROADMAPS;
+  const activeCatalog = roadmapMode === 'companies' && isOfficer ? COMPANY_ROADMAPS : TOPIC_ROADMAPS;
   const [selectedTopicId, setSelectedTopicId] = useState(TOPIC_ROADMAPS[0].id);
   const [companyCode, setCompanyCode] = useState('');
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState('');
-  const hasCompanyAccess = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.hasCompanyAccess));
+  const [assignBatchId, setAssignBatchId] = useState('');
+  const [assignStage, setAssignStage] = useState('all'); // 'all' | 'Foundations' | 'Core Patterns' | 'Mastery'
+  const [assignDurationDays, setAssignDurationDays] = useState(7);
+  const [assigning, setAssigning] = useState(false);
+  const hasCompanyAccess = Boolean(isOfficer && currentUser && (currentUser.role === 'admin' || currentUser.hasCompanyAccess));
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'done'
   const [platformFilter, setPlatformFilter] = useState('all'); // 'all' | 'leetcode' | 'gfg'
   const [diffFilter, setDiffFilter] = useState('all'); // 'all' | 'Easy' | 'Medium' | 'Hard'
@@ -128,6 +135,44 @@ export default function RoadmapView({ state, currentUser, onUserUpdated, onOpenA
     }
   }
 
+  async function handleAssignRoadmapToBatch(e) {
+    e.preventDefault();
+    if (!isOfficer) return;
+    const chosen =
+      assignStage === 'all'
+        ? activeTopic.problems
+        : activeTopic.problems.filter((p) => p.stage === assignStage);
+    if (chosen.length === 0) return;
+
+    setAssigning(true);
+    try {
+      const stageSuffix = assignStage === 'all' ? '' : ` — ${assignStage}`;
+      const res = await api.saveDailyTask({
+        title: `${activeTopic.title}${stageSuffix}`.slice(0, 64),
+        batchId: assignBatchId || null,
+        durationDays: Number(assignDurationDays) || 7,
+        problems: chosen.map((p, idx) => ({
+          id: p.id || `p${idx + 1}`,
+          title: p.title,
+          url: p.url,
+          platform: p.platform,
+          difficulty: p.difficulty,
+        })),
+      });
+      if (onStateChanged && res.state) onStateChanged(res.state);
+      const targetName = assignBatchId
+        ? batches.find((b) => b.id === assignBatchId)?.name || 'Batch'
+        : 'General (All)';
+      if (showToast) {
+        showToast(`Assigned ${chosen.length} problems from "${activeTopic.title}" to ${targetName}!`, 'success');
+      }
+    } catch (err) {
+      if (showToast) showToast(err.message || 'Could not assign roadmap', 'error');
+    } finally {
+      setAssigning(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header & Topic Tabs */}
@@ -157,38 +202,40 @@ export default function RoadmapView({ state, currentUser, onUserUpdated, onOpenA
           </div>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setRoadmapMode('topics');
-              setSelectedTopicId(TOPIC_ROADMAPS[0].id);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              roadmapMode === 'topics'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <MapIcon className="h-3.5 w-3.5" />
-            DSA Topics ({TOPIC_ROADMAPS.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRoadmapMode('companies');
-              setSelectedTopicId(COMPANY_ROADMAPS[0].id);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              roadmapMode === 'companies'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <Building2 className="h-3.5 w-3.5" />
-            Bulk Recruiting Companies ({COMPANY_ROADMAPS.length})
-          </button>
-        </div>
+        {isOfficer && (
+          <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setRoadmapMode('topics');
+                setSelectedTopicId(TOPIC_ROADMAPS[0].id);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                roadmapMode === 'topics'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              DSA Topics ({TOPIC_ROADMAPS.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRoadmapMode('companies');
+                setSelectedTopicId(COMPANY_ROADMAPS[0].id);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                roadmapMode === 'companies'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Bulk Recruiting Companies ({COMPANY_ROADMAPS.length})
+            </button>
+          </div>
+        )}
 
         {roadmapMode === 'companies' && !hasCompanyAccess ? (
           <div className="rounded-xl border border-amber-500/35 bg-slate-950/80 p-5 space-y-3">
@@ -276,6 +323,56 @@ export default function RoadmapView({ state, currentUser, onUserUpdated, onOpenA
                 />
               </div>
             </div>
+
+            {isOfficer && (
+              <form
+                onSubmit={handleAssignRoadmapToBatch}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-slate-950/75 p-3"
+              >
+                <span className="text-xs font-semibold text-indigo-300">Assign to Batch:</span>
+                <select
+                  value={assignBatchId}
+                  onChange={(e) => setAssignBatchId(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  <option value="">General (All)</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      Batch: {b.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={assignStage}
+                  onChange={(e) => setAssignStage(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  <option value="all">All 25 Sums</option>
+                  <option value="Foundations">Stage 1: Foundations (8 sums)</option>
+                  <option value="Core Patterns">Stage 2: Core Patterns (10 sums)</option>
+                  <option value="Mastery">Stage 3: Mastery (7 sums)</option>
+                </select>
+                <select
+                  value={assignDurationDays}
+                  onChange={(e) => setAssignDurationDays(Number(e.target.value))}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  <option value={1}>1 Day</option>
+                  <option value={3}>3 Days</option>
+                  <option value={7}>1 Week</option>
+                  <option value={30}>1 Month</option>
+                  <option value={365}>1 Year</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={assigning}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-60 transition"
+                >
+                  {assigning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  Assign Task
+                </button>
+              </form>
+            )}
           </>
         )}
       </div>

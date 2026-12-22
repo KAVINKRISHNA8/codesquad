@@ -1291,7 +1291,7 @@ export default async (req, context) => {
       try {
         cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
           .filter((p) => p && String(p.url || '').trim())
-          .slice(0, 20)
+          .slice(0, 30)
           .map((p, idx) => {
             const probUrl = String(p.url).trim();
             if (!/^https?:\/\//i.test(probUrl)) {
