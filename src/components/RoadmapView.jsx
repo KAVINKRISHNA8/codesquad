@@ -416,12 +416,54 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
               </div>
             </div>
 
-            <StepUpAvatar
-              done={activeStat.done}
-              total={activeStat.total}
-              color={myMember?.color || '#10b981'}
-              title={`${activeTopic.title} — Avatar Climb`}
-            />
+            {(() => {
+              const isCompany = roadmapMode === 'companies';
+              const climbDone = isCompany
+                ? activeStat.done
+                : activeCourse.topicIds.reduce((sum, id) => sum + (topicStats[id]?.done || 0), 0);
+              const climbTotal = isCompany
+                ? activeStat.total
+                : activeCourse.topicIds.reduce((sum, id) => sum + (topicStats[id]?.total || 25), 0);
+              const climbTitle = isCompany
+                ? `${activeTopic.title} — Hiring Climb (${climbDone}/${climbTotal})`
+                : `${activeCourse.title} — Course Climb (${climbDone}/${climbTotal})`;
+              const courseConfig = {
+                'complete-250-dsa': {
+                  color: '#10b981',
+                  steps: ['Start', '50 Sums', '100 Sums', '150 Sums', '200 Sums', '250 Master'],
+                },
+                'core-foundations-100': {
+                  color: '#0ea5e9',
+                  steps: ['Start', 'Arrays', 'Windows', 'Lists', 'Bits/Math', '100 Done'],
+                },
+                'trees-strings-75': {
+                  color: '#6366f1',
+                  steps: ['Start', 'Binary', 'Trees', 'Recurse', 'Tries', '75 Done'],
+                },
+                'advanced-interview-75': {
+                  color: '#a855f7',
+                  steps: ['Start', 'Graphs', 'DP', 'Heaps', 'Greedy', '75 Done'],
+                },
+              };
+              const cfg = isCompany
+                ? {
+                    color: '#f59e0b',
+                    steps: ['Start', 'Round 1', 'Round 2', 'Tech', 'HR', 'Offer!'],
+                  }
+                : courseConfig[activeCourse.id] || {
+                    color: '#14b8a6',
+                    steps: ['Start', '5 Sums', '10 Sums', '15 Sums', '20 Sums', '25 Done'],
+                  };
+              return (
+                <StepUpAvatar
+                  done={climbDone}
+                  total={climbTotal}
+                  color={cfg.color}
+                  steps={cfg.steps}
+                  title={climbTitle}
+                />
+              );
+            })()}
 
             {isOfficer && (
               <form

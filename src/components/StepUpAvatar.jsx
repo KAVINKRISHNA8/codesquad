@@ -1,6 +1,6 @@
 import React from 'react';
 
-const STEPS = [
+const DEFAULT_STEPS = [
   { label: 'Start', pct: 0 },
   { label: 'Warmup', pct: 20 },
   { label: 'Foundations', pct: 40 },
@@ -14,8 +14,10 @@ export default function StepUpAvatar({
   total = 25,
   color = '#10b981',
   title = 'Your Progress Climb',
+  steps = null,
   compact = false,
 }) {
+  const activeSteps = Array.isArray(steps) && steps.length === 6 ? steps : DEFAULT_STEPS;
   const safeTotal = Math.max(1, total);
   const pct = Math.min(100, Math.max(0, Math.round((done / safeTotal) * 100)));
   const activeStep = Math.min(5, Math.floor((pct / 100) * 5));
@@ -55,7 +57,8 @@ export default function StepUpAvatar({
           <line x1="12" y1={baseY} x2="308" y2={baseY} stroke="#334155" strokeWidth="1.5" strokeDasharray="3 3" />
 
           {/* 6 Steps */}
-          {STEPS.map((st, idx) => {
+          {activeSteps.map((st, idx) => {
+            const labelText = typeof st === 'string' ? st : st.label;
             const x = startX + idx * stepWidth;
             const h = (idx + 1) * stepHeight;
             const y = baseY - h;
@@ -79,7 +82,7 @@ export default function StepUpAvatar({
                   fill={reached ? '#94a3b8' : '#64748b'}
                   fontFamily="monospace"
                 >
-                  {st.label}
+                  {labelText}
                 </text>
               </g>
             );
