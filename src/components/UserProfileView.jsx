@@ -22,11 +22,13 @@ import {
   Activity,
   Trash2,
   Layers,
+  Award,
 } from 'lucide-react';
 import Heatmap from './Heatmap.jsx';
 import StepUpAvatar from './StepUpAvatar.jsx';
 import { ROLE_META } from '../lib/roles.js';
 import { formatRelativeTime, initials } from '../lib/notifications.js';
+import { getCourseProgressAndBadges } from '../lib/badges.js';
 
 export default function UserProfileView({
   state,
@@ -93,6 +95,8 @@ export default function UserProfileView({
   const myActivity = myMember
     ? recentActivity.filter((item) => item.memberId === myMember.id)
     : [];
+
+  const { earnedBadges } = getCourseProgressAndBadges({ currentUser, member: myMember });
 
   async function handleSync() {
     if (!myMember || !onSyncMember) return;
@@ -202,6 +206,50 @@ export default function UserProfileView({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Course Completion Badges */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Award className="h-4 w-4 text-amber-400" />
+            <h2 className="text-base font-semibold text-white">
+              Course Completion Badges ({earnedBadges.length})
+            </h2>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Complete any 25-Sum or Master Course in Roadmap to earn its badge
+          </span>
+        </div>
+
+        {earnedBadges.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 py-4 text-center text-xs text-slate-400">
+            No course badges earned yet — finish all problems in any Course on the <strong>Roadmap</strong> tab to unlock your first badge!
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2.5">
+            {earnedBadges.map((b) => (
+              <div
+                key={b.id}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  b.tier === 'master'
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                    : b.tier === 'bundle'
+                    ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
+                    : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                }`}
+              >
+                <Award className="h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-bold leading-tight">{b.title}</p>
+                  <p className="font-mono text-[10px] opacity-80">
+                    {b.done}/{b.total} Completed · Badge Earned
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {!myMember ? (

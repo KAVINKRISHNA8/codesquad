@@ -455,13 +455,25 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                     steps: ['Start', '5 Sums', '10 Sums', '15 Sums', '20 Sums', '25 Done'],
                   };
               return (
-                <StepUpAvatar
-                  done={climbDone}
-                  total={climbTotal}
-                  color={cfg.color}
-                  steps={cfg.steps}
-                  title={climbTitle}
-                />
+                <div className="space-y-2.5">
+                  <StepUpAvatar
+                    done={climbDone}
+                    total={climbTotal}
+                    color={cfg.color}
+                    steps={cfg.steps}
+                    title={climbTitle}
+                  />
+                  {!isCompany && climbTotal > 0 && climbDone >= climbTotal && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-xs text-amber-200">
+                      <span className="font-semibold">
+                        Course Completed! Badge unlocked for "{activeCourse.title}" — view it on your Profile &amp; Roles page.
+                      </span>
+                      <span className="font-mono font-bold text-amber-300">
+                        {climbDone}/{climbTotal}
+                      </span>
+                    </div>
+                  )}
+                </div>
               );
             })()}
 
