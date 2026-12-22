@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   LayoutDashboard,
   BarChart3,
@@ -29,13 +29,13 @@ import {
   showBrowserNotification,
 } from './lib/notifications.js';
 import DashboardView from './components/DashboardView.jsx';
-import BatchesView from './components/BatchesView.jsx';
-import AnalyticsView from './components/AnalyticsView.jsx';
-import AlertsView from './components/AlertsView.jsx';
-import RolesView from './components/RolesView.jsx';
-import OfficerTaskSpace from './components/OfficerTaskSpace.jsx';
-import RoadmapView from './components/RoadmapView.jsx';
-import UserProfileView from './components/UserProfileView.jsx';
+const BatchesView = lazy(() => import('./components/BatchesView.jsx'));
+const AnalyticsView = lazy(() => import('./components/AnalyticsView.jsx'));
+const AlertsView = lazy(() => import('./components/AlertsView.jsx'));
+const RolesView = lazy(() => import('./components/RolesView.jsx'));
+const OfficerTaskSpace = lazy(() => import('./components/OfficerTaskSpace.jsx'));
+const RoadmapView = lazy(() => import('./components/RoadmapView.jsx'));
+const UserProfileView = lazy(() => import('./components/UserProfileView.jsx'));
 import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
@@ -633,8 +633,8 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
-        {/* Prompt signed-in users without a linked LeetCode account */}
-        {needsLeetCodeLink && (
+        {/* Prompt signed-in users without a linked LeetCode account (Squad & Profile tabs only) */}
+        {needsLeetCodeLink && (tab === 'dashboard' || tab === 'roles') && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-4 py-3 text-xs">
             <div className="flex items-center gap-2.5 text-amber-100">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
@@ -734,6 +734,13 @@ export default function App() {
           />
         )}
 
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
+              Loading view...
+            </div>
+          }
+        >
         {tab === 'batches' && (
           <BatchesView
             state={state}
@@ -815,6 +822,7 @@ export default function App() {
             />
           </div>
         )}
+        </Suspense>
       </main>
 
       {/* Modals */}

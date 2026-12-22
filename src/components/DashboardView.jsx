@@ -16,6 +16,8 @@ import {
   Code2,
   Zap,
   BellOff,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 import { formatRelativeTime, initials } from '../lib/notifications.js';
 import { ROLE_META, hasRole } from '../lib/roles.js';
@@ -86,6 +88,7 @@ export default function DashboardView({
   const { summary, deadline, members, batches = [], settings } = state;
   const [leaderboardBatchId, setLeaderboardBatchId] = useState('general');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'not_solved' | 'behind' | 'progress' | 'safe'
+  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'table'
   const cd = formatCountdown(deadline, tickOffsetSec);
   const behindMembers = members.filter((m) => m.computed.status !== 'safe' && m.alertsEnabled);
   const isOfficer = hasRole(currentUser?.role, 'officer');
@@ -266,15 +269,41 @@ export default function DashboardView({
               Ranked by today's solves, active streak, then total solved across LeetCode & GeeksforGeeks
             </p>
           </div>
-          {isOfficer && (
-            <button
-              onClick={onOpenAdd}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Friend
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                  viewMode === 'cards' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title="Card view"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Cards
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                  viewMode === 'table' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title="Compact table view"
+              >
+                <List className="h-3.5 w-3.5" />
+                Table
+              </button>
+            </div>
+            {isOfficer && (
+              <button
+                onClick={onOpenAdd}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Friend
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -370,6 +399,78 @@ export default function DashboardView({
               Add First Member
             </button>
           )}
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/75">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
+              <tr>
+                <th className="px-4 py-3">Rank</th>
+                <th className="px-4 py-3">Member</th>
+                <th className="px-4 py-3">Today</th>
+                <th className="px-4 py-3">Task</th>
+                <th className="px-4 py-3">Streak</th>
+                <th className="px-4 py-3">All-Time</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Sync</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {leaderboardMembers.map((m, index) => {
+                const st = STATUS_BADGE[m.computed.status] || STATUS_BADGE.pending;
+                const StatusIcon = st.icon;
+                const isSyncing = syncingIds.has(m.id);
+                return (
+                  <tr key={m.id} className="hover:bg-slate-800/30 transition">
+                    <td className="px-4 py-3 font-mono font-bold text-slate-400">#{index + 1}</td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectMember && onSelectMember(m)}
+                        className="flex items-center gap-2 text-left font-semibold text-white hover:text-emerald-300 hover:underline"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: m.color || '#10b981' }}
+                        />
+                        <span>{m.name}</span>
+                        {m.leetcodeUsername && (
+                          <span className="font-mono text-[10px] text-amber-400/90">@{m.leetcodeUsername}</span>
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 font-mono font-bold text-white">
+                      {m.computed.todayTotal}/{m.computed.goal}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-300">
+                      {m.computed.tasksTotalCount > 0
+                        ? `${m.computed.tasksCompletedCount}/${m.computed.tasksTotalCount}`
+                        : '—'}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-amber-300">{m.computed.streak}d</td>
+                    <td className="px-4 py-3 font-mono text-slate-300">{m.computed.combinedTotal}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${st.cls}`}>
+                        <StatusIcon className="h-3 w-3" />
+                        {st.label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSyncMember(m.id)}
+                        disabled={isSyncing}
+                        className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                        title="Sync stats"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

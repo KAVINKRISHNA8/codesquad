@@ -13,6 +13,9 @@ import {
   Loader2,
   Send,
   BookOpen,
+  Search,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { TOPIC_ROADMAPS, COMPANY_ROADMAPS, COURSE_TRACKS } from '../data/roadmaps.js';
 import { api } from '../lib/api.js';
@@ -53,6 +56,8 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'done'
   const [platformFilter, setPlatformFilter] = useState('all'); // 'all' | 'leetcode' | 'gfg'
   const [diffFilter, setDiffFilter] = useState('all'); // 'all' | 'Easy' | 'Medium' | 'Hard'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [collapsedStages, setCollapsedStages] = useState({ 'Core Patterns': false, Mastery: false });
 
   const myMember = currentUser?.memberId
     ? members.find((m) => m.id === currentUser.memberId) || null
@@ -107,6 +112,9 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
     if (statusFilter === 'done' && !done) return false;
     if (platformFilter !== 'all' && p.platform !== platformFilter) return false;
     if (diffFilter !== 'all' && p.difficulty !== diffFilter) return false;
+    if (searchQuery.trim() && !p.title.toLowerCase().includes(searchQuery.trim().toLowerCase())) {
+      return false;
+    }
     return true;
   });
 
@@ -539,6 +547,17 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1.5 h-3.5 w-3.5 text-slate-500" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search problem..."
+              className="w-40 rounded-lg border border-slate-700 bg-slate-950 py-1 pl-8 pr-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+            />
+          </div>
+
           <select
             value={platformFilter}
             onChange={(e) => setPlatformFilter(e.target.value)}
@@ -566,11 +585,23 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
       {STAGES.map((stageName, stageIdx) => {
         const stageProblems = filteredProblems.filter((p) => p.stage === stageName);
         if (stageProblems.length === 0) return null;
+        const isCollapsed = !searchQuery.trim() && Boolean(collapsedStages[stageName]);
 
         return (
           <section key={stageName} className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-3">
-            <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() =>
+                setCollapsedStages((prev) => ({ ...prev, [stageName]: !prev[stageName] }))
+              }
+              className="flex w-full items-center justify-between text-left"
+            >
               <div className="flex items-center gap-2">
+                {isCollapsed ? (
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-slate-400" />
+                )}
                 <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/20 font-mono text-xs font-bold text-indigo-300">
                   {stageIdx + 1}
                 </span>
@@ -581,9 +612,10 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
               <span className="font-mono text-xs text-slate-400">
                 {stageProblems.filter((p) => isProblemDone(p).done).length}/{stageProblems.length} done
               </span>
-            </div>
+            </button>
 
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {!isCollapsed && (
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
               {stageProblems.map((p) => {
                 const { done, isAuto } = isProblemDone(p);
                 const globalIndex = activeTopic.problems.findIndex((x) => x.id === p.id) + 1;
@@ -657,6 +689,7 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                 );
               })}
             </div>
+            )}
           </section>
         );
       })}
