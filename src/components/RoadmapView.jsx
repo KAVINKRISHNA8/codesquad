@@ -33,7 +33,11 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
   const isOfficer = hasRole(currentUser?.role, 'officer');
 
   const [roadmapMode, setRoadmapMode] = useState('topics'); // 'topics' | 'companies'
+  const [courseFilter, setCourseFilter] = useState('bundles'); // 'bundles' | 'focused'
   const [selectedCourseId, setSelectedCourseId] = useState(COURSE_TRACKS[0].id);
+  const bundleCourses = COURSE_TRACKS.filter((c) => c.topicIds.length > 1);
+  const focusedCourses = COURSE_TRACKS.filter((c) => c.topicIds.length === 1);
+  const visibleCourses = courseFilter === 'focused' ? focusedCourses : bundleCourses;
   const activeCourse = COURSE_TRACKS.find((c) => c.id === selectedCourseId) || COURSE_TRACKS[0];
   const courseTopics = TOPIC_ROADMAPS.filter((t) => activeCourse.topicIds.includes(t.id));
   const activeCatalog = roadmapMode === 'companies' && isOfficer ? COMPANY_ROADMAPS : courseTopics;
@@ -243,53 +247,83 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
         )}
 
         {roadmapMode === 'topics' && (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {COURSE_TRACKS.map((course) => {
-              const totalProblems = course.topicIds.reduce(
-                (sum, id) => sum + (topicStats[id]?.total || 25),
-                0
-              );
-              const doneProblems = course.topicIds.reduce(
-                (sum, id) => sum + (topicStats[id]?.done || 0),
-                0
-              );
-              const pct = totalProblems > 0 ? Math.round((doneProblems / totalProblems) * 100) : 0;
-              const isSelected = course.id === activeCourse.id;
-              return (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-300">Select a Course</span>
+              <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
                 <button
-                  key={course.id}
                   type="button"
                   onClick={() => {
-                    setSelectedCourseId(course.id);
-                    if (!course.topicIds.includes(selectedTopicId)) {
-                      setSelectedTopicId(course.topicIds[0]);
-                    }
+                    setCourseFilter('bundles');
+                    setSelectedCourseId(bundleCourses[0].id);
+                    setSelectedTopicId(bundleCourses[0].topicIds[0]);
                   }}
-                  className={`text-left rounded-xl border p-3.5 transition ${
-                    isSelected
-                      ? 'border-emerald-500 bg-emerald-500/10'
-                      : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    courseFilter === 'bundles' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                      {course.level}
-                    </span>
-                    <span className="font-mono text-[10px] font-bold text-slate-300">
-                      {doneProblems}/{totalProblems}
-                    </span>
-                  </div>
-                  <h3 className="mt-1 text-xs font-bold text-white">{course.title}</h3>
-                  <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">{course.description}</p>
-                  <StepUpAvatar
-                    compact
-                    done={doneProblems}
-                    total={totalProblems}
-                    color={myMember?.color || '#10b981'}
-                  />
+                  Master Courses ({bundleCourses.length})
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourseFilter('focused');
+                    setSelectedCourseId(focusedCourses[0].id);
+                    setSelectedTopicId(focusedCourses[0].topicIds[0]);
+                  }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    courseFilter === 'focused' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  25-Sum Courses ({focusedCourses.length})
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {visibleCourses.map((course) => {
+                const totalProblems = course.topicIds.reduce(
+                  (sum, id) => sum + (topicStats[id]?.total || 25),
+                  0
+                );
+                const doneProblems = course.topicIds.reduce(
+                  (sum, id) => sum + (topicStats[id]?.done || 0),
+                  0
+                );
+                const pct = totalProblems > 0 ? Math.round((doneProblems / totalProblems) * 100) : 0;
+                const isSelected = course.id === activeCourse.id;
+                return (
+                  <button
+                    key={course.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCourseId(course.id);
+                      if (!course.topicIds.includes(selectedTopicId)) {
+                        setSelectedTopicId(course.topicIds[0]);
+                      }
+                    }}
+                    className={`text-left rounded-xl border px-3.5 py-2.5 transition ${
+                      isSelected
+                        ? 'border-emerald-500 bg-emerald-500/10'
+                        : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-semibold text-white">{course.title}</span>
+                      <span className="shrink-0 font-mono text-[10px] font-bold text-emerald-300">
+                        {doneProblems}/{totalProblems}
+                      </span>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -335,33 +369,35 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap gap-2">
-              {activeCatalog.map((topic) => {
-                const st = topicStats[topic.id];
-                const active = topic.id === activeTopic.id;
-                return (
-                  <button
-                    key={topic.id}
-                    type="button"
-                    onClick={() => setSelectedTopicId(topic.id)}
-                    className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-emerald-500 text-slate-950 shadow'
-                        : 'border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                    }`}
-                  >
-                    <span>{topic.title}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
-                        active ? 'bg-emerald-700/30 text-slate-950' : 'bg-slate-800 text-slate-400'
+            {(roadmapMode === 'companies' || activeCatalog.length > 1) && (
+              <div className="flex flex-wrap gap-2">
+                {activeCatalog.map((topic) => {
+                  const st = topicStats[topic.id];
+                  const active = topic.id === activeTopic.id;
+                  return (
+                    <button
+                      key={topic.id}
+                      type="button"
+                      onClick={() => setSelectedTopicId(topic.id)}
+                      className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-emerald-500 text-slate-950 shadow'
+                          : 'border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
                       }`}
                     >
-                      {st.done}/{st.total}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span>{topic.title}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                          active ? 'bg-emerald-700/30 text-slate-950' : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {st.done}/{st.total}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Progress Bar */}
             <div className="space-y-1.5">
