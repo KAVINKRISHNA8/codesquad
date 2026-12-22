@@ -16,6 +16,7 @@ import {
   LogOut,
   Layers,
   ClipboardCheck,
+  Map as MapIcon,
 } from 'lucide-react';
 import { api, setAuthToken } from './lib/api.js';
 import { ROLE_META, hasRole } from './lib/roles.js';
@@ -30,6 +31,7 @@ import AnalyticsView from './components/AnalyticsView.jsx';
 import AlertsView from './components/AlertsView.jsx';
 import RolesView from './components/RolesView.jsx';
 import OfficerTaskSpace from './components/OfficerTaskSpace.jsx';
+import RoadmapView from './components/RoadmapView.jsx';
 import MemberModal from './components/MemberModal.jsx';
 import LogSolveModal from './components/LogSolveModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
@@ -496,6 +498,7 @@ export default function App() {
             {[
               { id: 'dashboard', label: 'Squad', icon: LayoutDashboard },
               { id: 'batches', label: 'Batches', icon: Layers },
+              { id: 'roadmap', label: 'Roadmap', icon: MapIcon },
               ...(isOfficer ? [{ id: 'officer_tasks', label: 'Officer Tasks', icon: ClipboardCheck }] : []),
               { id: 'analytics', label: 'Progress', icon: BarChart3 },
               { id: 'alerts', label: 'Alerts', icon: Bell, badge: riskBadgeCount },
@@ -703,6 +706,10 @@ export default function App() {
             onTriggerAlert={handleTriggerAlert}
             showToast={showToast}
           />
+        )}
+
+        {tab === 'roadmap' && (
+          <RoadmapView state={state} currentUser={currentUser} />
         )}
 
         {tab === 'officer_tasks' && isOfficer && (
