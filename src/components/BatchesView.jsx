@@ -20,6 +20,7 @@ import { hasRole } from '../lib/roles.js';
 import { initials } from '../lib/notifications.js';
 import { api } from '../lib/api.js';
 import OfficerTaskSpace from './OfficerTaskSpace.jsx';
+import MockContestsSection from './MockContestsSection.jsx';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
 
@@ -819,6 +820,14 @@ export default function BatchesView({
           </div>
         )}
       </section>
+
+      {/* Timed Batch Mock Contests */}
+      <MockContestsSection
+        state={state}
+        currentUser={currentUser}
+        onStateChanged={onStateChanged}
+        showToast={showToast}
+      />
 
       {/* Groups Section */}
       <section className="space-y-3">

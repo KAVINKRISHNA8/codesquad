@@ -9,10 +9,11 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts';
-import { ExternalLink, Trash2, Activity, Layers, Users, CheckCircle2, Flame } from 'lucide-react';
+import { ExternalLink, Trash2, Activity, Layers, Users, CheckCircle2, Flame, Download, Printer } from 'lucide-react';
 import Heatmap from './Heatmap.jsx';
 import { formatRelativeTime } from '../lib/notifications.js';
 import { hasRole } from '../lib/roles.js';
+import { downloadCohortCsv, printCohortPdf } from '../lib/exportReport.js';
 
 export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
   const isOfficer = hasRole(currentUser?.role, 'officer');
@@ -74,6 +75,36 @@ export default function AnalyticsView({ state, currentUser, onDeleteLog }) {
 
   return (
     <div className="space-y-6">
+      {/* Export Cohort Report Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/75 px-5 py-3.5">
+        <div>
+          <h2 className="text-sm font-semibold text-white">
+            Cohort Progress Report{selectedBatch ? ` — ${selectedBatch.name}` : ' — All Visible Members'}
+          </h2>
+          <p className="text-[11px] text-slate-400">
+            Export {activeMembers.length} member(s) progress, streaks, task completion, and totals
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => downloadCohortCsv({ members: activeMembers, selectedBatch })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => printCohortPdf({ members: activeMembers, selectedBatch, settings: state.settings })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20 transition"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Print / Save PDF
+          </button>
+        </div>
+      </div>
+
       {/* Batch-wise Progress Section */}
       {batches.length > 0 && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-4">

@@ -90,6 +90,9 @@ export const api = {
   createGroup: (payload) => request('/api/groups', { method: 'POST', body: JSON.stringify(payload) }),
   updateGroup: (id, payload) => request(`/api/groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteGroup: (id) => request(`/api/groups/${id}`, { method: 'DELETE' }),
+  // Timed Batch Mock Contests
+  createContest: (payload) => request('/api/contests', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteContest: (id) => request(`/api/contests/${id}`, { method: 'DELETE' }),
   // Shareable Invite Links (Officer / Admin generate; anyone joins as User)
   listInvites: () => request('/api/invites'),
   createInvite: (payload) => request('/api/invites', { method: 'POST', body: JSON.stringify(payload || {}) }),

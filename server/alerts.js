@@ -535,12 +535,67 @@ export function enrichState(db, viewer = null) {
 
   const todayTask = todayTasks[0] || null;
 
+  const nowMs = Date.now();
+  const contests = (db.contests || [])
+    .filter((c) => {
+      if (isAdminViewer) return true;
+      if (isOfficerViewer) return !c.batchId || visibleBatchIds.has(c.batchId);
+      if (viewerBatchIds.size > 0) return Boolean(c.batchId && viewerBatchIds.has(c.batchId));
+      return !c.batchId;
+    })
+    .map((c) => {
+      const scopeMembers = c.batchId
+        ? members.filter((m) => memberBatchesMap.get(m.id)?.has(c.batchId))
+        : members;
+      const batchName = c.batchId
+        ? (db.batches || []).find((b) => b.id === c.batchId)?.name || 'Batch'
+        : null;
+      const endsAtMs = new Date(c.endsAt).getTime();
+      const secondsRemaining = Math.max(0, Math.floor((endsAtMs - nowMs) / 1000));
+      const status = secondsRemaining > 0 ? 'live' : 'ended';
+      const leaderboard = scopeMembers
+        .map((m) => {
+          const solvedIds = (c.problems || [])
+            .filter((p) => {
+              const slug = String(p.slug || '').toLowerCase().trim();
+              const subs = m.leetcode?.recentSubmissions || [];
+              return p.platform === 'leetcode' && slug && subs.some((s) => String(s.slug || '').toLowerCase().trim() === slug);
+            })
+            .map((p) => p.id);
+          return {
+            memberId: m.id,
+            name: m.name,
+            color: m.color,
+            leetcodeUsername: m.leetcodeUsername || '',
+            solvedIds,
+            solvedCount: solvedIds.length,
+            totalCount: (c.problems || []).length,
+            todayTotal: m.computed.todayTotal,
+          };
+        })
+        .sort((a, b) => {
+          if (b.solvedCount !== a.solvedCount) return b.solvedCount - a.solvedCount;
+          if (b.todayTotal !== a.todayTotal) return b.todayTotal - a.todayTotal;
+          return a.name.localeCompare(b.name);
+        });
+
+      return {
+        ...c,
+        batchName,
+        status,
+        secondsRemaining,
+        scopeMemberCount: scopeMembers.length,
+        leaderboard,
+      };
+    });
+
   return {
     settings,
     deadline,
     summary,
     todayTask,
     todayTasks,
+    contests,
     members: ranked,
     batches,
     groups: visibleGroups,

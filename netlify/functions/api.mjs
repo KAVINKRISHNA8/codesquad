@@ -1389,6 +1389,99 @@ export default async (req, context) => {
       return Response.json({ state: enrichState(db, user) });
     }
 
+    if (pathname === '/api/contests' && method === 'POST') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.contests)) db.contests = [];
+      const body = await parseBody(req);
+      const safeBatchId =
+        body.batchId && (db.batches || []).some((b) => b.id === body.batchId) ? body.batchId : null;
+      if (safeBatchId && user.role !== 'admin') {
+        const batch = db.batches.find((b) => b.id === safeBatchId);
+        if (batch?.createdByAccountId && batch.createdByAccountId !== user.id) {
+          return Response.json(
+            { error: 'Only the Officer who created this Batch or Admin can launch a contest for it' },
+            { status: 403 }
+          );
+        }
+      }
+      const safeDuration = Math.min(360, Math.max(10, Math.round(Number(body.durationMinutes) || 60)));
+      let cleanedProblems = [];
+      try {
+        cleanedProblems = (Array.isArray(body.problems) ? body.problems : [])
+          .filter((p) => p && String(p.url || '').trim())
+          .slice(0, 10)
+          .map((p, idx) => {
+            const probUrl = String(p.url).trim();
+            if (!/^https?:\/\//i.test(probUrl)) {
+              throw new Error(`Problem ${idx + 1} link must start with http:// or https://`);
+            }
+            const parsed = parseProblemLink(probUrl);
+            return {
+              id: p.id || `c${idx + 1}`,
+              title: String(p.title || '').trim() || parsed.inferredTitle || `Problem ${idx + 1}`,
+              url: probUrl,
+              slug: parsed.slug,
+              platform: ['leetcode', 'gfg', 'other'].includes(p.platform) ? p.platform : parsed.platform,
+              difficulty: ['Easy', 'Medium', 'Hard'].includes(p.difficulty) ? p.difficulty : 'Medium',
+            };
+          });
+      } catch (err) {
+        return Response.json({ error: err.message }, { status: 400 });
+      }
+      if (cleanedProblems.length === 0) {
+        return Response.json({ error: 'Add at least 1 problem to launch a mock contest' }, { status: 400 });
+      }
+
+      const now = Date.now();
+      const contest = {
+        id: crypto.randomUUID(),
+        title: String(body.title || '').trim().slice(0, 64) || 'Batch Mock Contest',
+        batchId: safeBatchId,
+        durationMinutes: safeDuration,
+        startsAt: new Date(now).toISOString(),
+        endsAt: new Date(now + safeDuration * 60 * 1000).toISOString(),
+        problems: cleanedProblems,
+        createdByAccountId: user.id,
+        createdByUsername: user.username,
+        createdAt: new Date(now).toISOString(),
+      };
+      db.contests.unshift(contest);
+      if (db.contests.length > 30) db.contests = db.contests.slice(0, 30);
+
+      const batchObj = safeBatchId ? (db.batches || []).find((b) => b.id === safeBatchId) : null;
+      await recordAlert(db, {
+        type: 'warning',
+        title: batchObj
+          ? `[${batchObj.name}] Timed Mock Contest Started (${safeDuration}m)!`
+          : `Timed Mock Contest Started (${safeDuration}m)!`,
+        message: `${contest.title}: ${cleanedProblems.map((p) => p.title).join(', ')}`,
+        source: 'task',
+      });
+
+      await writeDb(store, db);
+      return Response.json({ contest, state: enrichState(db, user) }, { status: 201 });
+    }
+
+    const contestMatch = pathname.match(/^\/api\/contests\/([^/]+)$/);
+    if (contestMatch && method === 'DELETE') {
+      const denied = checkRole(user, 'officer');
+      if (denied) return denied;
+      if (!Array.isArray(db.contests)) db.contests = [];
+      const id = decodeURIComponent(contestMatch[1]);
+      const existing = db.contests.find((c) => c.id === id);
+      if (!existing) return Response.json({ error: 'Contest not found' });
+      if (user.role !== 'admin' && existing.createdByAccountId && existing.createdByAccountId !== user.id) {
+        return Response.json(
+          { error: 'Only the Officer who created this contest or Admin can delete it' },
+          { status: 403 }
+        );
+      }
+      db.contests = db.contests.filter((c) => c.id !== id);
+      await writeDb(store, db);
+      return Response.json({ state: enrichState(db, user) });
+    }
+
     const toggleTaskMatch = pathname.match(/^\/api\/daily-tasks\/([^/]+)\/toggle$/);
     if (toggleTaskMatch && method === 'POST') {
       const denied = checkRole(user, 'user');

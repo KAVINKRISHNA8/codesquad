@@ -1252,6 +1252,94 @@ app.delete('/api/daily-tasks/:id', requireRole('officer'), (req, res) => {
   res.json({ state: enrichState(db, req.user) });
 });
 
+// ───────── TIMED BATCH MOCK CONTESTS (Officer/Admin create; Batch members compete) ─────────
+
+app.post('/api/contests', requireRole('officer'), async (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.contests)) db.contests = [];
+  const { title = 'Batch Mock Contest', batchId = null, durationMinutes = 60, problems = [] } = req.body || {};
+  const safeBatchId =
+    batchId && (db.batches || []).some((b) => b.id === batchId) ? batchId : null;
+  if (safeBatchId && req.user.role !== 'admin') {
+    const batch = db.batches.find((b) => b.id === safeBatchId);
+    if (batch?.createdByAccountId && batch.createdByAccountId !== req.user.id) {
+      return res.status(403).json({ error: 'Only the Officer who created this Batch or Admin can launch a contest for it' });
+    }
+  }
+  const safeDuration = Math.min(360, Math.max(10, Math.round(Number(durationMinutes) || 60)));
+
+  let cleanedProblems = [];
+  try {
+    cleanedProblems = (Array.isArray(problems) ? problems : [])
+      .filter((p) => p && String(p.url || '').trim())
+      .slice(0, 10)
+      .map((p, idx) => {
+        const url = String(p.url).trim();
+        if (!/^https?:\/\//i.test(url)) {
+          throw new Error(`Problem ${idx + 1} link must start with http:// or https://`);
+        }
+        const parsed = parseProblemLink(url);
+        return {
+          id: p.id || `c${idx + 1}`,
+          title: String(p.title || '').trim() || parsed.inferredTitle || `Problem ${idx + 1}`,
+          url,
+          slug: parsed.slug,
+          platform: ['leetcode', 'gfg', 'other'].includes(p.platform) ? p.platform : parsed.platform,
+          difficulty: ['Easy', 'Medium', 'Hard'].includes(p.difficulty) ? p.difficulty : 'Medium',
+        };
+      });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+
+  if (cleanedProblems.length === 0) {
+    return res.status(400).json({ error: 'Add at least 1 problem to launch a mock contest' });
+  }
+
+  const now = Date.now();
+  const contest = {
+    id: crypto.randomUUID(),
+    title: String(title || '').trim().slice(0, 64) || 'Batch Mock Contest',
+    batchId: safeBatchId,
+    durationMinutes: safeDuration,
+    startsAt: new Date(now).toISOString(),
+    endsAt: new Date(now + safeDuration * 60 * 1000).toISOString(),
+    problems: cleanedProblems,
+    createdByAccountId: req.user.id,
+    createdByUsername: req.user.username,
+    createdAt: new Date(now).toISOString(),
+  };
+
+  db.contests.unshift(contest);
+  if (db.contests.length > 30) db.contests = db.contests.slice(0, 30);
+
+  const batchObj = safeBatchId ? (db.batches || []).find((b) => b.id === safeBatchId) : null;
+  await recordAlert(db, {
+    type: 'warning',
+    title: batchObj
+      ? `[${batchObj.name}] Timed Mock Contest Started (${safeDuration}m)!`
+      : `Timed Mock Contest Started (${safeDuration}m)!`,
+    message: `${contest.title}: ${cleanedProblems.map((p) => p.title).join(', ')}`,
+    source: 'task',
+  });
+
+  saveDb(db);
+  res.status(201).json({ contest, state: enrichState(db, req.user) });
+});
+
+app.delete('/api/contests/:id', requireRole('officer'), (req, res) => {
+  const db = loadDb();
+  if (!Array.isArray(db.contests)) db.contests = [];
+  const existing = db.contests.find((c) => c.id === req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Contest not found' });
+  if (req.user.role !== 'admin' && existing.createdByAccountId && existing.createdByAccountId !== req.user.id) {
+    return res.status(403).json({ error: 'Only the Officer who created this contest or Admin can delete it' });
+  }
+  db.contests = db.contests.filter((c) => c.id !== req.params.id);
+  saveDb(db);
+  res.json({ state: enrichState(db, req.user) });
+});
+
 app.post('/api/daily-tasks/:id/toggle', requireRole('user'), async (req, res) => {
   const db = loadDb();
   const task = (db.dailyTasks || []).find((t) => t.id === req.params.id);
