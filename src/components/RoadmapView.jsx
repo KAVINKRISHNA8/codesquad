@@ -439,6 +439,10 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                   color: '#10b981',
                   steps: ['Start', '25 Arr', '50 Ptr', '75 Search', 'Tree/DP', '100 Done'],
                 },
+                'hackwithinfy-100': {
+                  color: '#06b6d4',
+                  steps: ['Start', '25 Q1', '50 Q2', '75 DP', 'Graphs', 'HWI Ready'],
+                },
               };
               const cfg = isCompany
                 ? {
@@ -697,6 +701,11 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                           >
                             {p.difficulty}
                           </span>
+                          {p.slot && (
+                            <span className="rounded border border-cyan-500/35 bg-cyan-500/15 px-1.5 py-0.5 font-semibold text-cyan-300">
+                              {p.slot}
+                            </span>
+                          )}
                           {isAuto && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-300">
                               <Sparkles className="h-2.5 w-2.5" />
