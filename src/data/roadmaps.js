@@ -461,6 +461,10 @@ export const TOPIC_ROADMAPS = [
       { id: 'ec4-25', stage: 'Mastery', title: 'Min Cost Climbing Stairs', platform: 'leetcode', slug: 'min-cost-climbing-stairs', difficulty: 'Easy', url: 'https://leetcode.com/problems/min-cost-climbing-stairs/', buildsOn: '#99 Climbing Stairs (add cost[i] + min(dp[i-1], dp[i-2]))', similar: ['Climbing Stairs', 'Fibonacci Number'] },
     ],
   },
+
+];
+
+export const COMPANY_ROADMAPS = [
   {
     id: 'hwi-1-greedy-math',
     title: 'HackWithInfy 1: Q1 Greedy & Math',
@@ -593,9 +597,6 @@ export const TOPIC_ROADMAPS = [
       { id: 'hwi4-25', stage: 'Mastery', slot: 'Q3 · Rank Decider', title: 'N-Queens', platform: 'leetcode', slug: 'n-queens', difficulty: 'Hard', url: 'https://leetcode.com/problems/n-queens/', buildsOn: '#99 Permutations (row + diagonal constraints)', similar: ['Permutations', 'Subsets'] },
     ],
   },
-];
-
-export const COMPANY_ROADMAPS = [
   {
     id: 'most-asked-companies',
     title: 'Most Asked (All Companies)',
@@ -1148,18 +1149,6 @@ export const COURSE_TRACKS = [
       'easy-chain-2-pointers',
       'easy-chain-3-search-lists',
       'easy-chain-4-trees-dp',
-    ],
-  },
-  {
-    id: 'hackwithinfy-100',
-    title: 'HackWithInfy Full Prep Course (100 Sums)',
-    level: 'SP / DSE · 4 Modules',
-    description: 'Complete 100-problem HackWithInfy prep from Round 1 Q1 (Greedy/Math) and Q2 (Binary Search/Window/Heaps) to Q3 (DP & Graphs).',
-    topicIds: [
-      'hwi-1-greedy-math',
-      'hwi-2-search-window',
-      'hwi-3-dp-mastery',
-      'hwi-4-graphs-trees',
     ],
   },
   ...TOPIC_ROADMAPS.map((t) => ({

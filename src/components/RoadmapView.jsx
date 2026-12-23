@@ -727,9 +727,9 @@ export default function RoadmapView({ state, currentUser, onStateChanged, onUser
                         {isSimilarOpen && Array.isArray(p.similar) && (
                           <div className="mt-2 flex flex-wrap gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 p-2">
                             {p.similar.map((simTitle) => {
-                              const match = TOPIC_ROADMAPS.flatMap((t) => t.problems).find(
-                                (prob) => prob.title.toLowerCase() === simTitle.toLowerCase()
-                              );
+                              const match = [...TOPIC_ROADMAPS, ...COMPANY_ROADMAPS]
+                                .flatMap((t) => t.problems)
+                                .find((prob) => prob.title.toLowerCase() === simTitle.toLowerCase());
                               const simUrl =
                                 match?.url ||
                                 `https://leetcode.com/problemset/?search=${encodeURIComponent(simTitle)}`;
